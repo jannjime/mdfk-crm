@@ -39,3 +39,15 @@ Unitarias (`tests/unit/recordatorios.test.ts`) y de punta a punta en local:
 el cliente pide cita → el cerebro consulta huecos y reserva (`source=ai`); una
 cita a 90 min creada ayer dispara el recordatorio de 2 h en la siguiente
 pasada, una sola vez; el calendario la muestra.
+
+## 082 — Citas fuera de horario (excepciones)
+
+Citas → «Agendar cita» (o tocar un hueco vacío del calendario): el equipo
+agenda a un cliente a CUALQUIER hora libre, también fuera del horario de
+atención. `POST /api/bookings { kind: "session", libre: true }` solo para el
+operador: salta la rejilla del horario y el aviso mínimo, pero no puede
+cruzarse con otra cita o un bloqueo (`huecoLibre`, que mira la duración real
+de cada cita) ni quedar en el pasado. El agente sigue ofreciendo solo el
+horario de atención; si el cliente pide otra hora, pasa a una persona.
+Verificado: 21:00 fuera de horario → 201; 21:15 encima → 409; en el pasado →
+409; 21:00 por el camino normal → 409.

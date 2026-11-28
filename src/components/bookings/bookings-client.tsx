@@ -29,6 +29,7 @@ import type { WeeklyHours } from "@/server/agenda/settings";
 import { cn } from "@/lib/utils";
 import { AgendaList } from "./agenda-list";
 import { BlockDialog } from "./block-dialog";
+import { CitaDialog } from "./cita-dialog";
 import { BookingDrawer, type ActResult } from "./booking-drawer";
 import type { Booking } from "./booking-look";
 import { CalendarToolbar } from "./calendar-toolbar";
@@ -101,6 +102,8 @@ export function BookingsClient({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Booking | null>(null);
   const [blockDraft, setBlockDraft] = useState<{ day: string; time: string } | null>(null);
+  // 082 — Agendar a mano (también fuera del horario de atención).
+  const [citaDraft, setCitaDraft] = useState<{ day: string; time: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const seq = useRef(0);
@@ -274,10 +277,11 @@ export function BookingsClient({
   }
 
   /** Bloquear: en el hueco tocado o, desde la barra, en la próxima media hora. */
-  function openBlock(day?: string, time?: string) {
+  function openBlock(day?: string, time?: string, cita = false) {
     setSelectedId(null);
+    const abrir = (d: { day: string; time: string }) => (cita ? setCitaDraft(d) : setBlockDraft(d));
     if (day && time) {
-      setBlockDraft({ day, time });
+      abrir({ day, time });
       return;
     }
     const base =
@@ -286,7 +290,7 @@ export function BookingsClient({
     if (base === today) {
       start = Math.min(23 * 60 + 30, Math.max(start, Math.ceil((nowMinutes + 1) / 30) * 30));
     }
-    setBlockDraft({ day: base, time: hhmm(start) });
+    abrir({ day: base, time: hhmm(start) });
   }
 
   async function act(b: Booking, body: Record<string, unknown>): Promise<ActResult> {
@@ -332,6 +336,7 @@ export function BookingsClient({
         onView={changeView}
         onListRange={changeListRange}
         onBlock={() => openBlock()}
+        onCita={() => openBlock(undefined, undefined, true)}
       />
 
       {/* En escritorio ancho el panel de la cita EMPUJA el calendario en vez
@@ -390,7 +395,7 @@ export function BookingsClient({
                 selectedId={selectedId}
                 ready={ready}
                 onSelect={select}
-                onEmptySlot={(day, time) => openBlock(day, time)}
+                onEmptySlot={(day, time) => openBlock(day, time, true)}
                 onOpenDay={openDay}
               />
             ) : view === "mes" ? (
@@ -429,6 +434,24 @@ export function BookingsClient({
           />
         )}
       </div>
+
+      {citaDraft && (
+        <CitaDialog
+          initialDay={citaDraft.day}
+          initialTime={citaDraft.time}
+          timezone={timezone}
+          onCancel={() => setCitaDraft(null)}
+          onBloquear={(day, time) => {
+            setCitaDraft(null);
+            setBlockDraft({ day, time });
+          }}
+          onCreated={(day) => {
+            setCitaDraft(null);
+            reveal(day);
+            void reload();
+          }}
+        />
+      )}
 
       {blockDraft && (
         <BlockDialog
