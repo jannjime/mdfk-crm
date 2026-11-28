@@ -52,6 +52,8 @@ export type EventHandlers = {
   }) => void;
   /** 015 — Algo cambió en la agenda (también cuando agenda la IA). */
   onBookingUpdated?: (data: { bookingId: string }) => void;
+  /** 085 — Hay una pregunta sin respuesta nueva o cambió una. */
+  onPreguntaUpdated?: (data: { preguntaId: string }) => void;
   /** Se llama tras RECONECTAR (no en la conexión inicial): catch-up con refetch. */
   onReconnect?: () => void;
 };
@@ -115,6 +117,9 @@ export function useEvents(handlers: EventHandlers): void {
       listen(es, "lab.run", (d) => handlersRef.current.onLabRun?.(d as never));
       listen(es, "booking.updated", (d) =>
         handlersRef.current.onBookingUpdated?.(d as never)
+      );
+      listen(es, "pregunta.updated", (d) =>
+        handlersRef.current.onPreguntaUpdated?.(d as never)
       );
 
       es.onerror = () => {

@@ -56,6 +56,7 @@ vi.mock("@/server/dispatch/worker", () => ({ iniciarWorker: () => {}, programarT
 
 const getBrainHealth = vi.hoisted(() => vi.fn());
 vi.mock("@/server/bot/status", () => ({ getBrainHealth }));
+vi.mock("@/server/preguntas", () => ({ esConversacionDelDueno: async () => false }));
 
 vi.mock("@/lib/auth/session", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},

@@ -83,6 +83,20 @@
         }
       }
     },
+    "/api/bot/preguntas": {
+      "post": {
+        "summary": "Registrar una pregunta que el agente no supo responder",
+        "description": "085 — El CRM la agrupa con las iguales que siguen pendientes, deja una nota en la conversación y avisa al dueño (en el CRM y, si lo configuró, en su WhatsApp personal, solo la primera vez). Cuando el dueño la responde, queda como pregunta frecuente y le llega a quienes esperaban.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["conversationId", "pregunta"], "properties": { "conversationId": { "type": "string" }, "pregunta": { "type": "string", "maxLength": 500, "description": "Corta y general, como pregunta frecuente" }, "mensajeCliente": { "type": ["string", "null"], "description": "Lo que escribió el cliente, para dar contexto" } } } } } },
+        "responses": {
+          "201": { "description": "Pregunta nueva", "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" }, "nueva": { "type": "boolean" } } } } } },
+          "200": { "description": "Se sumó a una pregunta igual que sigue pendiente", "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" }, "nueva": { "type": "boolean" } } } } } },
+          "404": { "$ref": "#/components/responses/NoEncontrada" },
+          "409": { "$ref": "#/components/responses/SinOrganizacion" },
+          "422": { "$ref": "#/components/responses/Invalido" }
+        }
+      }
+    },
     "/api/bot/stage": {
       "post": {
         "summary": "Mover al lead a una etapa siguiente del pipeline",

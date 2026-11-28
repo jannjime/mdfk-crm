@@ -1742,3 +1742,71 @@ export const bookingReminder = pgTable(
   },
   (t) => [uniqueIndex("booking_reminder_uq").on(t.bookingId, t.minutesBefore)]
 );
+
+/**
+ * 085 — Preguntas sin respuesta. Cuando el agente no sabe contestar algo
+ * importante, lo registra aquí (una fila por pregunta distinta, con cuántos
+ * clientes la hicieron). El dueño la responde una vez: la respuesta se vuelve
+ * pregunta frecuente (kb_entry) y le llega a quienes esperaban.
+ */
+export const preguntaPendiente = pgTable(
+  "pregunta_pendiente",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    pregunta: text("pregunta").notNull(),
+    /** La pregunta sin tildes, mayúsculas ni signos: agrupa las repetidas. */
+    clave: text("clave").notNull(),
+    estado: text("estado", { enum: ["pendiente", "respondida", "descartada"] })
+      .notNull()
+      .default("pendiente"),
+    respuesta: text("respuesta"),
+    kbEntryId: text("kb_entry_id").references(() => kbEntry.id, { onDelete: "set null" }),
+    veces: integer("veces").notNull().default(1),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    respondidaAt: timestamp("respondida_at"),
+  },
+  (t) => [
+    index("pregunta_pendiente_org_idx").on(t.organizationId, t.estado, t.updatedAt),
+    uniqueIndex("pregunta_pendiente_clave_uq")
+      .on(t.organizationId, t.clave)
+      .where(sql`estado = 'pendiente'`),
+  ]
+);
+
+/** 085 — Qué conversaciones esperan la respuesta de cada pregunta. */
+export const preguntaConversacion = pgTable(
+  "pregunta_conversacion",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    preguntaId: text("pregunta_id")
+      .notNull()
+      .references(() => preguntaPendiente.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    /** Lo que escribió el cliente, tal cual, para darle contexto al dueño. */
+    mensajeCliente: text("mensaje_cliente"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    /** Cuándo le llegó la respuesta. `null` = todavía espera. */
+    enviadaAt: timestamp("enviada_at"),
+  },
+  (t) => [uniqueIndex("pregunta_conversacion_uq").on(t.preguntaId, t.conversationId)]
+);
+
+/** 085 — A qué WhatsApp personal avisar cuando hay una pregunta nueva. */
+export const avisoPreguntas = pgTable("aviso_preguntas", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  telefono: text("telefono"),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

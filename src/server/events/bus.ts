@@ -55,6 +55,8 @@ export type SseEvent =
   | { type: "note.deleted"; data: { conversationId: string; noteId: string } }
   /** 015 — algo cambió en la agenda: la pantalla de Citas se refresca sola. */
   | { type: "booking.updated"; data: { bookingId: string } }
+  /** 085 — Hay una pregunta sin respuesta nueva o cambió una. */
+  | { type: "pregunta.updated"; data: { preguntaId: string } }
   | {
       type: "lab.run";
       data: {

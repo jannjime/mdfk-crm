@@ -5,6 +5,7 @@ import {
   ErrorCrm,
   escribiendo,
   guardarFicha,
+  registrarPregunta,
   huecos,
   moverEtapa,
   reprogramar,
@@ -75,6 +76,9 @@ export function textoDelMensaje(m: Despacho["messages"][number]): string {
       return t || `[El cliente envió un mensaje de tipo ${m.type}.]`;
   }
 }
+
+/** Lo que un turno arrastra entre herramientas. */
+type Estado = { traspaso: string | null; mensajeCliente: string | null };
 
 function herramientas(p: Perfil, ctx: Contexto | null): unknown[] {
   const tools = new Set(p.profile.tools ?? []);
@@ -160,6 +164,25 @@ function herramientas(p: Perfil, ctx: Contexto | null): unknown[] {
       },
     });
   }
+  // 085 — Siempre disponible: lo que no sabe, lo anota para el dueño.
+  out.push({
+    type: "function",
+    function: {
+      name: "registrar_pregunta",
+      description:
+        "Anota para el dueño una pregunta del cliente que NO puedes responder con tus datos y que parece importante o básica del negocio. El dueño la responde y la respuesta le llega al cliente. Tú sigues atendiendo.",
+      parameters: {
+        type: "object",
+        properties: {
+          pregunta: {
+            type: "string",
+            description: "La pregunta, corta y general, como pregunta frecuente. Ej.: «¿Atienden los domingos?»",
+          },
+        },
+        required: ["pregunta"],
+      },
+    },
+  });
   out.push({
     type: "function",
     function: {
@@ -189,7 +212,7 @@ function historial(recuerdos: Recuerdo[]): MensajeLlm[] {
 async function ejecutar(
   conversationId: string,
   llamada: LlamadaHerramienta,
-  estado: { traspaso: string | null }
+  estado: Estado
 ): Promise<string> {
   let args: Record<string, unknown> = {};
   try {
@@ -228,6 +251,12 @@ async function ejecutar(
         const c = await reprogramar(conversationId, String(args.startUtc ?? ""));
         return `Cita movida a: ${c.label}. Confírmaselo al cliente.`;
       }
+      case "registrar_pregunta": {
+        const pregunta = String(args.pregunta ?? "").trim().slice(0, 500);
+        if (!pregunta) return "Error: falta la pregunta.";
+        await registrarPregunta(conversationId, pregunta, estado.mensajeCliente);
+        return "Anotada: el equipo la responderá y le llegará al cliente por aquí. Dile que lo consultas y le escribes, y sigue ayudándolo con lo demás.";
+      }
       case "pasar_a_persona":
         // Se hace DESPUÉS de enviar la despedida (el CRM pausa la IA al traspasar).
         estado.traspaso = ["cliente", "modelo", "hostilidad"].includes(String(args.motivo)) ? String(args.motivo) : "cliente";
@@ -249,7 +278,7 @@ async function pensarRespuesta(
   ctx: Contexto | null,
   conversationId: string,
   mensajes: MensajeLlm[],
-  estado: { traspaso: string | null }
+  estado: Estado
 ): Promise<string> {
   const llm = p.llm!;
   const tools = herramientas(p, ctx);
@@ -311,7 +340,8 @@ export async function atenderTurno(d: Despacho): Promise<void> {
     { role: "system", content: armarPrompt(p, ctx) },
     ...historial(recordar(convId)),
   ];
-  const estado: { traspaso: string | null } = { traspaso: null };
+  const ultimo = [...nuevos].reverse().find((n) => n.rol === "cliente");
+  const estado: Estado = { traspaso: null, mensajeCliente: ultimo?.texto ?? null };
 
   let texto = await pensarRespuesta(p, ctx, convId, [...mensajes], estado);
 
