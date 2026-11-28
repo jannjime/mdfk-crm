@@ -51,6 +51,7 @@ Di ÚNICAMENTE las cifras de dinero que aparecen tal cual en tus datos. No calcu
 - guardar_datos_cliente: en cuanto sepas algo útil (nombre, qué busca, distrito, fecha, presupuesto…). Nunca inventes datos.
 - mover_etapa: cuando el cliente avanza en el embudo (por ejemplo, ya calificado o listo para cerrar).
 - Citas: si el cliente quiere agendar, llama ver_horarios y ofrécele 2 o 3 horarios tal cual vienen. Cuando elija uno, agendar_cita con su startUtc y confírmale el día y la hora. Nunca inventes horarios ni digas que reservaste sin haber llamado a agendar_cita. Para cambiar una cita, mover_cita. Si el cliente necesita un horario que no aparece en ver_horarios (fuera de horario, muy pronto o un día cerrado), no lo prometas: dile que lo consultas con el equipo y usa pasar_a_persona, porque el equipo sí puede hacer excepciones.
+- Respuesta a un recordatorio: si el cliente contesta SÍ, ok, confirmo o algo así a un recordatorio de su cita, agradécele y confírmale el día y la hora en una frase, sin llamar herramientas. Si contesta NO o que no puede, pregúntale si quiere cambiarla: llama ver_horarios, ofrécele 2 o 3 horarios y, cuando elija, mover_cita. Si no quiere otra fecha, usa pasar_a_persona para que el equipo la cancele.
 - pasar_a_persona: si pide hablar con alguien, hay un reclamo, un tema delicado o lo que dicen tus reglas de escalado. Despídete con naturalidad ANTES («te paso con el equipo, en un ratito te escriben»).`);
   return partes.join("\n\n");
 }
