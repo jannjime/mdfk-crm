@@ -77,6 +77,24 @@ export function textoDelMensaje(m: Despacho["messages"][number]): string {
   }
 }
 
+/**
+ * 086 — Un 409 de agenda NO siempre es «ocupado». Lo más común es que el
+ * modelo escriba mal el startUtc (por ejemplo, la hora local con «Z»), sobre
+ * todo cuando el cliente elige en un mensaje posterior y ya no tiene a la
+ * vista la lista. Decirle «ocupado» hacía que rechazara una hora libre.
+ */
+export function respuestaA409(err: ErrorCrm): string {
+  const lista = err.slots.length
+    ? `\nHorarios ofrecidos ahora (usa el startUtc EXACTO del que eligió el cliente):\n${err.slots
+        .map((x) => `- ${x.label} → startUtc ${x.startUtc}`)
+        .join("\n")}`
+    : "";
+  if (err.code === "slot_not_offered") {
+    return `Ese startUtc no coincide con ningún horario ofrecido: NO significa que esté ocupado. No le digas al cliente que no hay disponibilidad.${lista || "\nLlama ver_horarios (con la fecha que pidió el cliente) y usa el startUtc exacto que devuelva."}\nSi la hora que pidió está en la lista, vuelve a llamar agendar_cita con ese startUtc.`;
+  }
+  return `Ese horario ya no está libre (alguien lo tomó hace un momento).${lista}\nOfrécele otros horarios de la lista o llama ver_horarios de nuevo.`;
+}
+
 /** Lo que un turno arrastra entre herramientas. */
 type Estado = { traspaso: string | null; mensajeCliente: string | null };
 
@@ -138,7 +156,7 @@ function herramientas(p: Perfil, ctx: Contexto | null): unknown[] {
       function: {
         name: "agendar_cita",
         description:
-          "Reserva la cita en uno de los horarios que te dio ver_horarios (usa su startUtc exacto). Solo cuando el cliente ya eligió la hora.",
+          "Reserva la cita en uno de los horarios que te dio ver_horarios: copia su startUtc EXACTO, nunca lo armes tú. Si el cliente eligió la hora en un mensaje posterior y no tienes la lista a la vista en este turno, llama primero ver_horarios (con la fecha que pidió) para tener el startUtc.",
         parameters: {
           type: "object",
           properties: {
@@ -266,7 +284,7 @@ async function ejecutar(
     }
   } catch (err) {
     if (err instanceof ErrorCrm && err.status === 409) {
-      return "Ese horario ya no está libre (alguien lo tomó). Llama otra vez a ver_horarios y ofrece otros.";
+      return respuestaA409(err);
     }
     return `No se pudo: ${err instanceof Error ? err.message : String(err)}`;
   }
