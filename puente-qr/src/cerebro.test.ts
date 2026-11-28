@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { cifrasDeDinero, dominiosDe, normalizarCifra, permitidosDe, revisarSalida } from "./cerebro/guardas.ts";
 import { dividirMensajes, saneaHumano } from "./cerebro/humanizar.ts";
 import { firmaValida } from "./cerebro/index.ts";
-import { textoDelMensaje } from "./cerebro/turno.ts";
+import { respuestaA409, textoDelMensaje } from "./cerebro/turno.ts";
+import { ErrorCrm } from "./cerebro/crm-bot.ts";
+import { armarPrompt } from "./cerebro/prompt.ts";
 import { createHmac } from "node:crypto";
 
 const negocio = `Consulta: S/ 60. Baño perro pequeño: S/ 45, mediano: 60 soles. Corte desde S/ 1,250.00.
@@ -48,4 +50,27 @@ test("lo que no es texto llega al modelo explicado", () => {
   assert.match(textoDelMensaje({ id: "1", type: "audio", text: null }), /nota de voz/);
   assert.match(textoDelMensaje({ id: "1", type: "image", text: null, caption: "mi perro" }), /mi perro/);
   assert.equal(textoDelMensaje({ id: "1", type: "text", text: " hola " }), "hola");
+});
+
+test("086: un startUtc mal armado no se reporta como ocupado y trae la lista", () => {
+  const slots = [{ startUtc: "2026-12-01T15:00:00.000Z", label: "martes 1 de diciembre, 10:00 a. m." }];
+  const t = respuestaA409(new ErrorCrm(409, "slot_not_offered", "x", slots));
+  assert.match(t, /NO significa que esté ocupado/);
+  assert.match(t, /2026-12-01T15:00:00.000Z/);
+  const ocupado = respuestaA409(new ErrorCrm(409, "slot_taken", "x", []));
+  assert.match(ocupado, /ya no está libre/);
+});
+
+test("086: el prompt muestra los horarios ya ofrecidos con su startUtc", () => {
+  const p = armarPrompt(
+    { profile: { name: "Ana", tone: null, instructions: null, escalationRules: null, greeting: null, role: "ventas", tools: [] }, kb: "", llm: null },
+    {
+      contact: { id: "c", name: null, phone: null },
+      conversation: { id: "cv", aiEnabled: true, handoffAt: null, windowOpen: true },
+      lead: null,
+      adOrigen: null,
+      offeredSlots: [{ startUtc: "2026-12-01T15:00:00.000Z", label: "martes 1 de diciembre, 10:00 a. m." }],
+    }
+  );
+  assert.match(p, /martes 1 de diciembre, 10:00 a\. m\. → startUtc 2026-12-01T15:00:00\.000Z/);
 });

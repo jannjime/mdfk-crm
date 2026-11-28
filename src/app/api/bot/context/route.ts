@@ -1,4 +1,6 @@
 import { and, eq } from "drizzle-orm";
+import { getOffers } from "@/server/agenda/offers";
+import { agendaEnabled } from "@/server/agenda/flag";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
@@ -102,7 +104,7 @@ export async function GET(req: Request) {
     return apiError(404, "not_found", "Conversación no encontrada");
   }
 
-  const [leadRows, booking, anuncio] = await Promise.all([
+  const [leadRows, booking, anuncio, ofrecidos] = await Promise.all([
     db
       .select({ lead: schema.lead, stage: schema.pipelineStage })
       .from(schema.lead)
@@ -119,6 +121,14 @@ export async function GET(req: Request) {
       .limit(1),
     citasParaContexto(organizationId, contact.id),
     anuncioDelContacto(organizationId, contact.id),
+    // 086 — Los horarios que ya se le ofrecieron (solo futuros): el cerebro
+    // los necesita en el turno en que el cliente elige, para usar el
+    // startUtc exacto en vez de armarlo y fallar.
+    agendaEnabled()
+      ? getOffers(organizationId, conversation.id)
+          .then((o) => o.filter((x) => Date.parse(x.startUtc) > Date.now()))
+          .catch(() => [])
+      : Promise.resolve([]),
   ]);
   const nextStages = leadRows[0]
     ? await siguientesDelLead(organizationId, leadRows[0].lead.stageId)
@@ -173,5 +183,7 @@ export async function GET(req: Request) {
      * y uno que no lo lee no cambia. Aditivo.
      */
     ...(booking ? { booking } : {}),
+    /** 086 — Horarios ofrecidos vigentes, con su startUtc. Aditivo. */
+    ...(ofrecidos.length ? { offeredSlots: ofrecidos } : {}),
   });
 }

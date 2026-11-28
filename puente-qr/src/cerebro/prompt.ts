@@ -33,6 +33,13 @@ export function armarPrompt(p: Perfil, ctx: Contexto | null): string {
     if (b?.unresolved) sabe.push(`Tuvo una cita que ya empezó y nadie cerró: ${b.unresolved.label}`);
     if (b?.lastClosed) sabe.push(`Su última cita (${b.lastClosed.label}) quedó: ${b.lastClosed.status}`);
     if (sabe.length) partes.push(`## Lo que ya sabes de este cliente\n${sabe.join("\n")}`);
+    if (ctx.offeredSlots?.length) {
+      partes.push(
+        `## Horarios que ya le ofreciste (siguen libres; para agendar usa el startUtc EXACTO)\n${ctx.offeredSlots
+          .map((o) => `- ${o.label} → startUtc ${o.startUtc}`)
+          .join("\n")}`
+      );
+    }
   }
 
   partes.push(`## Cómo escribes (reglas fijas)

@@ -8,7 +8,9 @@ export class ErrorCrm extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string | null,
-    message: string
+    message: string,
+    /** 086 — Los horarios ofrecidos que el CRM devuelve junto a un 409 de agenda. */
+    public readonly slots: { startUtc: string; label: string }[] = []
   ) {
     super(message);
   }
@@ -34,14 +36,21 @@ async function llamar<T>(
   if (!res.ok) {
     let code: string | null = null;
     let msg = `CRM ${res.status} en ${ruta}`;
+    let slots: { startUtc: string; label: string }[] = [];
     try {
-      const b = (await res.json()) as { error?: { code?: string; message?: string } };
+      const b = (await res.json()) as {
+        error?: { code?: string; message?: string };
+        slots?: { startUtc?: unknown; label?: unknown }[];
+      };
       code = b.error?.code ?? null;
       if (b.error?.message) msg = `${msg}: ${b.error.message}`;
+      slots = (b.slots ?? [])
+        .filter((x) => typeof x.startUtc === "string" && typeof x.label === "string")
+        .map((x) => ({ startUtc: x.startUtc as string, label: x.label as string }));
     } catch {
       // sin cuerpo
     }
-    throw new ErrorCrm(res.status, code, msg);
+    throw new ErrorCrm(res.status, code, msg, slots);
   }
   return (await res.json().catch(() => ({}))) as T;
 }
@@ -66,6 +75,8 @@ export type Contexto = {
   conversation: { id: string; aiEnabled: boolean; handoffAt: string | null; windowOpen: boolean };
   lead: { id: string; stageName: string; nextStages: { id: string; name: string }[] } | null;
   adOrigen: { headline: string | null; body: string | null } | null;
+  /** 086 — Horarios ya ofrecidos a este cliente, vigentes. */
+  offeredSlots?: { startUtc: string; label: string }[];
   /** Solo con la agenda encendida. */
   booking?: {
     timezone: string;
