@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { esConversacionDelDueno } from "@/server/preguntas";
 import { getDb, schema } from "@/lib/db";
 import { encolarDespacho, ventanaCoalesceMs, ventanaLargaMs } from "@/server/dispatch/outbox";
 import { ventanaParaMensaje } from "@/server/dispatch/ventana";
@@ -47,6 +48,10 @@ export async function despacharAlCerebro(
     // ingesta, pero una conversación de prueba no sale del CRM por ningún
     // camino.
     if (!conv.aiEnabled || conv.handoffAt || conv.isTest) return;
+
+    // 085 — El dueño escribiéndole a su propio negocio (por ejemplo, al
+    // contestar un aviso de pregunta) no es un cliente: la IA no le responde.
+    if (await esConversacionDelDueno(organizationId, conversationId)) return;
 
     const [perfil] = await getDb()
       .select({ enabled: schema.agentProfile.enabled })

@@ -133,6 +133,10 @@ export const enviar = (b: {
 export const guardarFicha = (conversationId: string, ficha: Record<string, unknown>) =>
   llamar("/api/bot/ficha", { method: "PUT", body: { conversationId, ficha } });
 
+/** 085 — Una pregunta que el agente no supo responder. */
+export const registrarPregunta = (conversationId: string, pregunta: string, mensajeCliente: string | null) =>
+  llamar("/api/bot/preguntas", { method: "POST", body: { conversationId, pregunta, mensajeCliente } });
+
 export const moverEtapa = (conversationId: string, stage: string) =>
   llamar<{ changed: boolean; lead: { stageName: string } }>("/api/bot/stage", {
     method: "POST",

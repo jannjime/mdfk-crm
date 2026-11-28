@@ -54,6 +54,9 @@ const prefixes = {
   iaVuelta: "iav",
   // 081
   bookingReminder: "rec",
+  // 085 — preguntas sin respuesta
+  preguntaPendiente: "pq",
+  preguntaConversacion: "pqc",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

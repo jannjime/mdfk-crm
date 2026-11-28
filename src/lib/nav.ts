@@ -5,6 +5,7 @@ import {
   Inbox,
   Kanban,
   ListChecks,
+  MessageCircleQuestion,
   Settings,
   Sparkles,
   Users,
@@ -72,6 +73,8 @@ export function appNavGroups({
   }
   agente.push(
     { href: "/agent", label: "Agente", icon: Sparkles },
+    // 085 — Lo que la IA no supo responder.
+    { href: "/preguntas", label: "Preguntas", icon: MessageCircleQuestion },
     { href: "/lab", label: "Laboratorio", icon: FlaskConical }
   );
 
