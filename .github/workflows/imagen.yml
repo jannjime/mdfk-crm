@@ -1,48 +1,58 @@
 name: Imagen
 
-# La imagen Docker de la instancia.
+# 083 — La «fábrica de clientes»: las imágenes listas para instalar.
 #
-# - En cada PR y en cada push a main se CONSTRUYE sin publicar. Atrapa lo que
-#   `pnpm build` no ve: el Dockerfile, el entrypoint y la etapa runner. Hasta
-#   ahora el CI nunca construía la imagen, y el primero en enterarse de un
-#   Dockerfile roto era quien desplegaba.
-# - Al crear un tag `vX.Y.Z` se PUBLICA en GitHub Container Registry:
-#   ghcr.io/kevinrivm/vocero-crm:X.Y.Z (y X.Y, y `latest` si no es
-#   prerelease). Es lo que instala el starter: Coolify descarga la imagen en
-#   vez de construirla en el VPS (minutos de build y RAM que un VPS chico no
-#   tiene).
+# Cada negocio cliente es una instalación aparte (su CRM, su base, su puente
+# de WhatsApp) en Easypanel. Para que ninguna tenga que COMPILAR en el VPS
+# (minutos de CPU y RAM que un VPS chico no tiene, y que ponen lentos a los
+# demás clientes), GitHub fabrica las imágenes una vez y cada instalación
+# solo las descarga:
 #
-# El commit se hornea como build arg (SOURCE_COMMIT): es lo que hace que
-# /api/health diga `commitVerified: true`.
+#   ghcr.io/jannjime/mdfk-crm:latest      ← el CRM
+#   ghcr.io/jannjime/mdfk-puente:latest   ← WhatsApp por QR + la IA del kit
+#
+# - Push a main → se publican como `latest` (y con el commit, `sha-xxxxxxx`).
+# - Tag `vX.Y.Z` → además `X.Y.Z` y `X.Y`: para fijar a un cliente en una
+#   versión probada.
+# - En un PR solo se construye, sin publicar: atrapa un Dockerfile roto antes
+#   de que llegue a un cliente.
+#
+# El commit se hornea como build arg (SOURCE_COMMIT): /api/health lo muestra.
 on:
   pull_request:
   push:
     branches: [main]
     tags: ["v*"]
 
-# Tres pushes seguidos a un PR no necesitan tres builds: manda el último. En
-# main y en los tags no se cancela nada.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
-  # Solo se usa al publicar (tags). En un PR desde un fork GitHub lo baja a
-  # lectura por su cuenta.
   packages: write
 
 jobs:
   imagen:
-    name: docker build${{ startsWith(github.ref, 'refs/tags/v') && ' · publicar' || '' }}
+    name: ${{ matrix.nombre }}${{ github.event_name == 'push' && ' · publicar' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: crm
+            contexto: .
+            imagen: ghcr.io/${{ github.repository_owner }}/mdfk-crm
+          - nombre: puente
+            contexto: puente-qr
+            imagen: ghcr.io/${{ github.repository_owner }}/mdfk-puente
     steps:
       - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v4
 
       - name: Entrar a GHCR (solo al publicar)
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -53,24 +63,23 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ matrix.imagen }}
           tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,enable=${{ github.event_name == 'push' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=ref,event=pr
-            type=sha
 
-      # Solo amd64 por ahora: es lo que corren los VPS de la guía. arm64
-      # (Oracle, Ampere) emulado con QEMU multiplica el tiempo del build; se
-      # agrega cuando haya quien lo instale.
+      # Solo amd64: es lo que corren los VPS de Hostinger.
       - uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ matrix.contexto }}
           platforms: linux/amd64
-          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             SOURCE_COMMIT=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.nombre }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.nombre }}
