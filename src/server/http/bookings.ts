@@ -52,6 +52,8 @@ const postSchema = z.discriminatedUnion("kind", [
     conversationId: z.string().min(1).nullish(),
     startUtc: z.string().min(1),
     notes: z.string().nullish(),
+    /** 082 — A cualquier hora libre, también fuera del horario de atención. */
+    libre: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal("block"),
@@ -95,6 +97,7 @@ export const POST = conSesion(async (session, req: Request) => {
       notes: body.data.notes ?? null,
       source: "manual",
       requireOffer: false,
+      libre: body.data.libre === true,
     });
     return Response.json(
       { booking: { id: result.booking.id }, ...bookingPayload(result) },

@@ -95,6 +95,13 @@ export async function createSessionBooking(input: {
    * que reserva sin oferta previa.
    */
   requireOffer: boolean;
+  /**
+   * 082 — Solo el operador: agendar a cualquier hora libre, también fuera del
+   * horario de atención (las excepciones del negocio). Sigue sin poder
+   * cruzarse con otra cita ni con un bloqueo, ni quedar en el pasado. El
+   * agente nunca lo usa: él ofrece solo el horario de atención.
+   */
+  libre?: boolean;
   now?: Date;
 }): Promise<BookingResult> {
   const db = getDb();
@@ -152,11 +159,16 @@ export async function createSessionBooking(input: {
     }
   }
 
-  // REGLA 2 (primera mitad): el hueco debe seguir libre AHORA.
-  const slot = await findSlot(input.organizationId, input.startUtc, {
-    now: input.now,
-    settings,
-  });
+  // REGLA 2 (primera mitad): el hueco debe seguir libre AHORA. 082: el
+  // operador en modo libre no está atado a la rejilla del horario, solo a que
+  // no se cruce con nada.
+  const slot =
+    input.libre && input.source === "manual"
+      ? await huecoLibre(input.organizationId, input.startUtc, settings.slotMinutes, input.now)
+      : await findSlot(input.organizationId, input.startUtc, {
+          now: input.now,
+          settings,
+        });
   if (!slot) {
     throw new BookingError(
       "slot_taken",
@@ -779,4 +791,50 @@ function isUniqueViolation(err: unknown): boolean {
     cause !== null &&
     (cause as { code?: unknown }).code === "23505"
   );
+}
+
+/**
+ * 082 — ¿Está libre [inicio, inicio + duración) para una cita fuera de la
+ * rejilla? Cualquier cita vigente (agendada o realizada, no de prueba) o
+ * bloqueo que se cruce lo ocupa. Devuelve el hueco con la forma que espera
+ * `createSessionBooking`, o null.
+ */
+export async function huecoLibre(
+  organizationId: string,
+  startUtc: string,
+  durationMinutes: number,
+  now: Date = new Date(),
+  excludeBookingId?: string
+): Promise<{ startUtc: string; endUtc: string } | null> {
+  const inicio = Date.parse(startUtc);
+  if (Number.isNaN(inicio) || inicio <= now.getTime()) return null;
+  const fin = inicio + durationMinutes * 60_000;
+  // Ninguna cita dura más de un día: con ese margen basta para ver los cruces.
+  const desde = new Date(inicio - 24 * 60 * 60_000);
+  const rows = await getDb()
+    .select({
+      id: schema.booking.id,
+      at: schema.booking.scheduledAt,
+      min: schema.booking.durationMinutes,
+    })
+    .from(schema.booking)
+    .where(
+      scoped(
+        schema.booking.organizationId,
+        organizationId,
+        and(
+          inArray(schema.booking.status, ["agendada", "realizada"]),
+          eq(schema.booking.isTest, false),
+          gte(schema.booking.scheduledAt, desde)
+        )
+      )
+    );
+  const cruza = rows.some((r) => {
+    if (r.id === excludeBookingId) return false;
+    const a = r.at.getTime();
+    const b = a + r.min * 60_000;
+    return a < fin && inicio < b;
+  });
+  if (cruza) return null;
+  return { startUtc: new Date(inicio).toISOString(), endUtc: new Date(fin).toISOString() };
 }
