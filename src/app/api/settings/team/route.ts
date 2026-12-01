@@ -15,6 +15,7 @@ export const GET = withAuth(async (session) => {
       id: schema.member.id,
       role: schema.member.role,
       createdAt: schema.member.createdAt,
+      userId: schema.member.userId,
       name: schema.user.name,
       email: schema.user.email,
     })
@@ -28,6 +29,9 @@ export const GET = withAuth(async (session) => {
       name: m.name,
       email: m.email,
       createdAt: m.createdAt.toISOString(),
+      // 087 — Solo el propietario quita gente, y nunca al dueño ni a sí mismo.
+      canRemove:
+        session.role === "owner" && m.role !== "owner" && m.userId !== session.userId,
     })),
   });
 });
