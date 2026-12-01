@@ -23,6 +23,93 @@ export type ResumenAplicar = {
   respuestasAgregadas: number;
 };
 
+type Db = ReturnType<typeof getDb>;
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Las etapas de un rubro. Si ninguna etapa abierta tiene leads, se reemplazan;
+ * si ya hay leads, se conservan para no mover a nadie. Ganado y perdido
+ * siempre se renombran (un renombre no mueve leads). Lo usan la plantilla y
+ * los datos de demostración (091).
+ */
+export async function ajustarEtapas(
+  tx: Tx,
+  organizationId: string,
+  e: { abiertas: readonly string[]; ganada: string; perdida: string }
+): Promise<ResumenAplicar["etapas"]> {
+  const etapas = await tx
+    .select()
+    .from(schema.pipelineStage)
+    .where(scoped(schema.pipelineStage.organizationId, organizationId));
+  const abiertas = etapas.filter((x) => x.kind === "open");
+  const ganada = etapas.find((x) => x.kind === "won");
+  const perdida = etapas.find((x) => x.kind === "lost");
+
+  let conLeads = 0;
+  if (abiertas.length > 0) {
+    const [fila] = await tx
+      .select({ n: count() })
+      .from(schema.lead)
+      .where(
+        and(
+          scoped(schema.lead.organizationId, organizationId),
+          inArray(
+            schema.lead.stageId,
+            abiertas.map((x) => x.id)
+          )
+        )
+      );
+    conLeads = fila?.n ?? 0;
+  }
+
+  let estado: ResumenAplicar["etapas"] = "conservadas";
+  let siguiente = abiertas.length;
+  if (conLeads === 0) {
+    if (abiertas.length > 0) {
+      await tx.delete(schema.pipelineStage).where(
+        and(
+          scoped(schema.pipelineStage.organizationId, organizationId),
+          inArray(
+            schema.pipelineStage.id,
+            abiertas.map((x) => x.id)
+          )
+        )
+      );
+    }
+    await tx.insert(schema.pipelineStage).values(
+      e.abiertas.map((name, i) => ({
+        id: newId("stage"),
+        organizationId,
+        name,
+        position: i,
+        kind: "open" as const,
+      }))
+    );
+    siguiente = e.abiertas.length;
+    estado = "reemplazadas";
+  }
+  const anclas: [typeof ganada, string][] = [
+    [ganada, e.ganada],
+    [perdida, e.perdida],
+  ];
+  for (const [ancla, nombre] of anclas) {
+    if (!ancla) continue;
+    await tx
+      .update(schema.pipelineStage)
+      .set({
+        name: nombre,
+        ...(estado === "reemplazadas" ? { position: siguiente++ } : {}),
+      })
+      .where(
+        and(
+          scoped(schema.pipelineStage.organizationId, organizationId),
+          eq(schema.pipelineStage.id, ancla.id)
+        )
+      );
+  }
+  return estado;
+}
+
 export async function aplicarPlantilla(
   organizationId: string,
   p: Plantilla
@@ -42,77 +129,11 @@ export async function aplicarPlantilla(
       .returning({ id: schema.agentProfile.id });
     if (!perfil[0]) return null;
 
-    // --- Etapas ---
-    const etapas = await tx
-      .select()
-      .from(schema.pipelineStage)
-      .where(scoped(schema.pipelineStage.organizationId, organizationId));
-    const abiertas = etapas.filter((e) => e.kind === "open");
-    const ganada = etapas.find((e) => e.kind === "won");
-    const perdida = etapas.find((e) => e.kind === "lost");
-
-    let conLeads = 0;
-    if (abiertas.length > 0) {
-      const [fila] = await tx
-        .select({ n: count() })
-        .from(schema.lead)
-        .where(
-          and(
-            scoped(schema.lead.organizationId, organizationId),
-            inArray(
-              schema.lead.stageId,
-              abiertas.map((e) => e.id)
-            )
-          )
-        );
-      conLeads = fila?.n ?? 0;
-    }
-
-    let estadoEtapas: ResumenAplicar["etapas"] = "conservadas";
-    let siguiente = abiertas.length;
-    if (conLeads === 0) {
-      if (abiertas.length > 0) {
-        await tx.delete(schema.pipelineStage).where(
-          and(
-            scoped(schema.pipelineStage.organizationId, organizationId),
-            inArray(
-              schema.pipelineStage.id,
-              abiertas.map((e) => e.id)
-            )
-          )
-        );
-      }
-      await tx.insert(schema.pipelineStage).values(
-        p.etapas.map((name, i) => ({
-          id: newId("stage"),
-          organizationId,
-          name,
-          position: i,
-          kind: "open" as const,
-        }))
-      );
-      siguiente = p.etapas.length;
-      estadoEtapas = "reemplazadas";
-    }
-    const anclas: [typeof ganada, string][] = [
-      [ganada, p.etapaGanada],
-      [perdida, p.etapaPerdida],
-    ];
-    for (const [ancla, nombre] of anclas) {
-      if (!ancla) continue;
-      await tx
-        .update(schema.pipelineStage)
-        .set({
-          name: nombre,
-          ...(estadoEtapas === "reemplazadas" ? { position: siguiente++ } : {}),
-        })
-        .where(
-          and(
-            scoped(schema.pipelineStage.organizationId, organizationId),
-            eq(schema.pipelineStage.id, ancla.id)
-          )
-        );
-    }
+    const estadoEtapas = await ajustarEtapas(tx, organizationId, {
+      abiertas: p.etapas,
+      ganada: p.etapaGanada,
+      perdida: p.etapaPerdida,
+    });
 
     // --- Conocimiento (sin duplicar preguntas) ---
     const kb = await tx
