@@ -1,0 +1,51 @@
+name: Desplegar
+
+# 089 — Despliegue automático a Easypanel.
+#
+# Cuando el CI de `main` termina en VERDE, se llama a la URL de activación
+# de implementación del servicio en Easypanel (Implementaciones → «Activación
+# de implementación»). Easypanel construye desde la rama `main`.
+#
+# La URL va en el secreto del repositorio EASYPANEL_DEPLOY_URL (Settings →
+# Secrets and variables → Actions). Sin el secreto, este flujo no hace nada:
+# se sigue desplegando a mano con «Implementar».
+#
+# Solo `main` y solo con el CI verde: un cambio que rompe las pruebas nunca
+# llega al CRM de los clientes.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: desplegar-easypanel
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Avisar a Easypanel
+        env:
+          URL: ${{ secrets.EASYPANEL_DEPLOY_URL }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -z "$URL" ]; then
+            echo "::notice::Sin EASYPANEL_DEPLOY_URL: no se despliega solo. Despliega a mano con «Implementar»."
+            exit 0
+          fi
+          echo "Desplegando ${COMMIT:0:7} en Easypanel…"
+          for intento in 1 2 3; do
+            if curl -fsS --max-time 30 -X POST "$URL" -o /dev/null; then
+              echo "::notice::Easypanel recibió el despliegue de ${COMMIT:0:7}."
+              exit 0
+            fi
+            sleep $((intento * 10))
+          done
+          echo "::error::Easypanel no respondió. Revisa que el panel esté en línea o despliega a mano."
+          exit 1
