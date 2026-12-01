@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { UserPlus } from "lucide-react";
+import { Trash2, UserPlus } from "lucide-react";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ type Member = {
   name: string;
   email: string;
   createdAt: string;
+  /** 087 — El servidor decide si esta persona se puede quitar. */
+  canRemove?: boolean;
 };
 
 export function TeamClient() {
@@ -25,6 +27,9 @@ export function TeamClient() {
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/settings/team").catch(() => null);
@@ -68,6 +73,31 @@ export function TeamClient() {
     setName("");
     setEmail("");
     setTempPassword("");
+    void refetch();
+  }
+
+  async function remove(m: Member) {
+    const ok = window.confirm(
+      `¿Eliminar a ${m.name} (${m.email}) del equipo?\n\n` +
+        "Perderá el acceso al CRM de inmediato. Sus notas y el historial de conversaciones se conservan."
+    );
+    if (!ok) return;
+    setRemoving(m.id);
+    setRemoveError(null);
+    setRemoved(null);
+    const res = await fetch(`/api/settings/team/${encodeURIComponent(m.id)}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    setRemoving(null);
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      setRemoveError(data?.error?.message ?? "No se pudo eliminar la cuenta");
+      void refetch();
+      return;
+    }
+    setRemoved(`${m.name} ya no tiene acceso al CRM.`);
     void refetch();
   }
 
@@ -156,8 +186,34 @@ export function TeamClient() {
             <Badge variant={m.role === "owner" ? "default" : "secondary"}>
               {m.role === "owner" ? "Propietario" : "Miembro"}
             </Badge>
+            {m.canRemove && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Eliminar a ${m.name}`}
+                title="Eliminar del equipo"
+                disabled={removing !== null}
+                onClick={() => void remove(m)}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">
+                  {removing === m.id ? "Eliminando…" : "Eliminar"}
+                </span>
+              </Button>
+            )}
           </div>
         ))}
+        {removeError && (
+          <p role="alert" className="text-sm text-destructive">
+            {removeError}
+          </p>
+        )}
+        {removed && (
+          <p role="status" className="text-sm text-success-text">
+            {removed}
+          </p>
+        )}
       </div>
     </div>
   );
