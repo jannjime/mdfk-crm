@@ -38,7 +38,31 @@ export function parseAgendaFlag(raw: string | undefined): boolean {
  * documentación y su tipo. Lo que no pasa por el validador es esta consulta.
  */
 export function agendaEnabled(): boolean {
-  return parseAgendaFlag(process.env.AGENDA);
+  const elegido = agendaElegida();
+  return elegido ?? parseAgendaFlag(process.env.AGENDA);
+}
+
+/**
+ * 090 — «Tipo de negocio»: el dueño enciende o apaga la agenda desde
+ * Configuración, sin tocar el despliegue. Lo elegido se guarda en
+ * `organization.metadata.negocio` y manda sobre `AGENDA`; si nunca se eligió
+ * (`null`), sigue mandando la variable, así una instalación que actualiza no
+ * cambia de comportamiento.
+ *
+ * Vive en `globalThis` y no en una variable del módulo: Next empaqueta el
+ * arranque (`instrumentation`) y las rutas por separado, y cada paquete
+ * tendría su propia copia. Una instancia es un negocio, así que hay un solo
+ * valor por proceso. Lo carga el arranque y lo refresca quien lo guarda.
+ */
+const CLAVE_GLOBAL = "__mdfkAgendaElegida";
+
+export function agendaElegida(): boolean | null {
+  const v = (globalThis as Record<string, unknown>)[CLAVE_GLOBAL];
+  return typeof v === "boolean" ? v : null;
+}
+
+export function fijarAgendaElegida(valor: boolean | null): void {
+  (globalThis as Record<string, unknown>)[CLAVE_GLOBAL] = valor;
 }
 
 /**

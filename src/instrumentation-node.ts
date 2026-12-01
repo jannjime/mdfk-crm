@@ -7,6 +7,12 @@ import { iniciarRedDeSeguridad } from "@/server/dispatch/red-de-seguridad";
 import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
 import { iniciarRecordatorios } from "@/server/agenda/recordatorios";
+import { cargarNegocioAlArrancar } from "@/server/negocio";
+
+/** 090 — La agenda elegida en «Tipo de negocio», antes de atender nada. */
+export async function loadNegocio(): Promise<void> {
+  await cargarNegocioAlArrancar();
+}
 
 /**
  * 008 — Aviso al arranque si MEDIA_DIR no es escribible. Sin esto, el primer

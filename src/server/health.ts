@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { CHANNEL_ORDER, type Channel } from "@/lib/channels";
 import { getDb } from "@/lib/db";
 import { APP_VERSION, resolveCommit } from "@/lib/version";
-import { parseAgendaFlag } from "@/server/agenda/flag";
+import { agendaElegida, parseAgendaFlag } from "@/server/agenda/flag";
 import { parseAtribucionFlag } from "@/server/attribution/flag";
 import { parseChannels } from "@/server/channels/enabled";
 import { mediaDirStatus } from "@/server/media-dir";
@@ -94,7 +94,8 @@ export type FlagEnv = {
 export function healthFeatures(env: FlagEnv = process.env): HealthFeatures {
   const channels = parseChannels(env.CHANNELS);
   return {
-    agenda: parseAgendaFlag(env.AGENDA),
+    // 090 — Lo elegido en «Tipo de negocio» manda sobre la variable.
+    agenda: agendaElegida() ?? parseAgendaFlag(env.AGENDA),
     channels: CHANNEL_ORDER.filter((c) => channels.has(c)),
     atribucion: parseAtribucionFlag(env.ATRIBUCION),
     media: env.MEDIA_STORE?.trim().toLowerCase() === "bucket" ? "bucket" : "disco",

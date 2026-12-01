@@ -110,6 +110,7 @@ export function settingsSections({
   tiktok = false,
   whatsappQr = false,
   api = false,
+  configura = false,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -124,6 +125,8 @@ export function settingsSections({
   whatsappQr?: boolean;
   /** 069 — "API" solo con `API_V1=on` y para quien configura. */
   api?: boolean;
+  /** 090 — "Tipo de negocio" solo para quien configura. */
+  configura?: boolean;
 }): SettingsSection[] {
   const canales: SettingsLink[] = [];
   // 023 — "Estado" reúne todos los canales; con WhatsApp solo no aporta nada
@@ -142,6 +145,8 @@ export function settingsSections({
   if (agenda) agente.push({ href: "/settings/calendar", label: "Agenda" });
 
   const negocio: SettingsLink[] = [
+    // 090 — Rubro y módulos (agenda…) + plantilla del rubro.
+    ...(configura ? [{ href: "/settings/negocio", label: "Tipo de negocio" }] : []),
     { href: "/settings/branding", label: "Marca" },
     // 062 — Tema, letra, tamaño y densidad (cada quien la suya).
     { href: "/settings/appearance", label: "Apariencia" },
