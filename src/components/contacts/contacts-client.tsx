@@ -7,6 +7,7 @@ import {
   Archive,
   ArchiveRestore,
   BotOff,
+  Download,
   MessageSquareText,
   Search,
   Send,
@@ -29,7 +30,12 @@ import { ImportContactsDialog } from "./import-contacts-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 
-export function ContactsClient() {
+export function ContactsClient({
+  puedeExportar = false,
+}: {
+  /** 088 — Solo quien administra se lleva la base en Excel. */
+  puedeExportar?: boolean;
+} = {}) {
   const router = useRouter();
   const [contacts, setContacts] = useState<ContactDto[]>([]);
   const [query, setQuery] = useState("");
@@ -105,6 +111,17 @@ export function ContactsClient() {
           </Button>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
+          {puedeExportar && (
+            <a
+              href="/api/contacts/export"
+              download
+              title="Descargar todos los clientes en Excel"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+              Exportar a Excel
+            </a>
+          )}
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <input
               type="checkbox"
