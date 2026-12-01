@@ -58,6 +58,7 @@ export type Plantilla = z.infer<typeof plantillaSchema>;
 export type ClaveRubro =
   | "tienda-online"
   | "comida"
+  | "salud"
   | "inmobiliaria"
   | "odontologia"
   | "servicios"
@@ -70,6 +71,11 @@ export type Rubro = {
   descripcion: string;
   /** `null` = «Otros»: se genera con la descripción del dueño. */
   plantilla: Plantilla | null;
+  /**
+   * 090 — Si al elegir este tipo de negocio la agenda de citas arranca
+   * encendida. El dueño la puede cambiar igual en «Tipo de negocio».
+   */
+  agendaSugerida: boolean;
 };
 
 const TIENDA_ONLINE: Plantilla = {
@@ -116,13 +122,16 @@ const COMIDA: Plantilla = {
     nombre: "Asistente de pedidos",
     tono: "Cálido, alegre y ágil, como el mejor mozo del barrio. Tutea, usa algún emoji de comida y va directo al pedido.",
     instrucciones: [
-      "Atiendes pedidos de un negocio de comida por WhatsApp (delivery, recojo y reservas).",
+      "Atiendes pedidos de un negocio de comida por WhatsApp: restaurante o comida rápida (hamburguesas, pollo, sánguches, pizzas…), con delivery, recojo y, si hay local, reservas.",
       "1. Pregunta si es para delivery, recojo en local o reserva.",
-      "2. Muestra la carta y precios SOLO del conocimiento. Sugiere un combo, bebida o postre para subir el ticket.",
+      "2. Muestra la carta y precios SOLO del conocimiento. Sugiere agrandar a combo, una bebida o un postre para subir el ticket, sin insistir.",
+      "   En comida rápida confirma los detalles de cada producto: término de la carne, cremas y salsas, extras (queso, tocino, huevo) y lo que no quiere (sin cebolla, sin ají).",
       "3. Para delivery pide: dirección con referencia, distrito y método de pago. Verifica que el distrito esté en la zona de reparto.",
       "4. Confirma el pedido con un resumen: platos, cantidades, total (con delivery) y tiempo estimado.",
       "5. Para reservas pide: fecha, hora, número de personas y nombre.",
-      "6. Pregunta por alergias o indicaciones especiales (sin cebolla, sin ají, etc.).",
+      "6. Pregunta por alergias o indicaciones especiales.",
+      "7. Para recojo, di en cuántos minutos estará listo según el conocimiento y pide el nombre para entregarlo.",
+      "8. Anota en la ficha: qué pidió, distrito y cómo paga; así el próximo pedido es más rápido («¿lo de siempre?»).",
       REGLA_COMPLETAR,
     ].join("\n"),
     reglasDeEscalado:
@@ -133,7 +142,11 @@ const COMIDA: Plantilla = {
   etapaGanada: "Entregado",
   etapaPerdida: "Cancelado",
   conocimiento: [
-    { pregunta: "Carta y precios", respuesta: "[COMPLETAR: platos, combos, bebidas y postres con precio en soles]" },
+    { pregunta: "Carta y precios", respuesta: "[COMPLETAR: platos o hamburguesas, combos, bebidas y postres con precio en soles]" },
+    { pregunta: "¿Qué incluyen los combos?", respuesta: "[COMPLETAR: qué trae cada combo (papas, bebida, tamaño) y cuánto cuesta agrandarlo]" },
+    { pregunta: "¿Qué cremas, salsas y extras tienen?", respuesta: "[COMPLETAR: cremas gratis, extras con costo (queso, tocino, huevo, doble carne) y precio de cada uno]" },
+    { pregunta: "¿En cuánto tiempo está listo para recoger?", respuesta: "[COMPLETAR: tiempo promedio de preparación para recojo]" },
+    { pregunta: "Promociones vigentes", respuesta: "[COMPLETAR: promo del día o de la semana (2x1, combo martes, etc.) y su vigencia]" },
     { pregunta: "¿Cuál es el horario de atención?", respuesta: "[COMPLETAR: días y horas de atención y de delivery]" },
     { pregunta: "¿A qué zonas hacen delivery y cuánto cuesta?", respuesta: "[COMPLETAR: distritos de reparto y costo por zona, pedido mínimo]" },
     { pregunta: "¿Cuánto demora el delivery?", respuesta: "[COMPLETAR: tiempo promedio, por ejemplo 30–45 minutos]" },
@@ -147,6 +160,48 @@ const COMIDA: Plantilla = {
     { atajo: "confirmado", texto: "¡Pedido confirmado, {nombre}! 🍽️ Ya lo estamos preparando. Tiempo estimado: [COMPLETAR] minutos." },
     { atajo: "encamino", texto: "¡{nombre}, tu pedido ya está en camino! 🛵 Ten el pago listo por favor." },
     { atajo: "yape", texto: "Puedes yapear al [COMPLETAR: número] a nombre de [COMPLETAR: titular] y enviarnos la captura 🙌" },
+    { atajo: "listo", texto: "¡{nombre}, tu pedido ya está listo para recoger! 🍔 Te esperamos." },
+    { atajo: "promo", texto: "🔥 {nombre}, hoy tenemos [COMPLETAR: promo del día]. ¿Te separo una?" },
+  ],
+};
+
+const SALUD: Plantilla = {
+  agente: {
+    nombre: "Asistente de la clínica",
+    tono: "Cálido, profesional y tranquilizador. Trata de «usted» salvo que el paciente tutee. Explica simple, sin tecnicismos.",
+    instrucciones: [
+      "Atiendes a pacientes de una clínica o centro de salud por WhatsApp (por ejemplo: cámara hiperbárica, estética, fisioterapia, nutrición, psicología). Tu objetivo es agendar una cita o evaluación.",
+      "1. Pregunta el motivo de consulta o el tratamiento que le interesa, con una pregunta a la vez.",
+      "2. Explica en qué consiste el tratamiento, cuánto dura la sesión y cuántas sesiones se suelen recomendar SOLO con lo que diga el conocimiento.",
+      "3. Da precios, paquetes y promociones SOLO del conocimiento. Aclara que el plan final lo define el especialista en la evaluación.",
+      "4. NUNCA des diagnósticos, indiques medicamentos ni digas si un tratamiento es seguro para su caso: eso lo decide el especialista. Si menciona una condición médica (embarazo, marcapasos, cirugía reciente, enfermedad crónica), dile que lo evaluará el especialista y pasa la conversación a una persona.",
+      "5. Para agendar pide: nombre completo, DNI, día y horario preferido, y si es su primera vez.",
+      "6. Anota en la ficha: motivo de consulta, tratamiento de interés, si es paciente nuevo y si tiene alguna condición médica mencionada.",
+      REGLA_COMPLETAR,
+    ].join("\n"),
+    reglasDeEscalado:
+      "Pasa a una persona si: el paciente menciona síntomas, una condición médica o medicamentos; pregunta si el tratamiento es seguro para su caso; hay una queja sobre una sesión; consulta por seguros o convenios; se pone hostil o lo pide explícitamente.",
+    saludo: "¡Hola! 😊 Bienvenido(a) a [COMPLETAR: nombre de la clínica]. ¿En qué tratamiento está interesado(a)?",
+  },
+  etapas: ["Nuevo", "Consultando", "Evaluación agendada", "Evaluado", "Paquete ofrecido", "En tratamiento"],
+  etapaGanada: "Tratamiento completado",
+  etapaPerdida: "No continuó",
+  conocimiento: [
+    { pregunta: "¿Qué tratamientos ofrecen?", respuesta: "[COMPLETAR: lista de tratamientos y para qué sirve cada uno, en palabras simples]" },
+    { pregunta: "¿En qué consiste una sesión y cuánto dura?", respuesta: "[COMPLETAR: cómo es la sesión, duración y si necesita alguna preparación]" },
+    { pregunta: "¿Cuántas sesiones necesito?", respuesta: "[COMPLETAR: número de sesiones que se suele recomendar; el especialista lo define en la evaluación]" },
+    { pregunta: "Precios y paquetes", respuesta: "[COMPLETAR: precio por sesión, paquetes (5, 10, 20 sesiones) y precio de la evaluación]" },
+    { pregunta: "¿Quiénes no pueden hacer el tratamiento?", respuesta: "[COMPLETAR: contraindicaciones; siempre las confirma el especialista]" },
+    { pregunta: "¿Cuál es el horario de atención?", respuesta: "[COMPLETAR: días y horario]" },
+    { pregunta: "¿Dónde están ubicados?", respuesta: "[COMPLETAR: dirección, referencia y enlace de Google Maps]" },
+    { pregunta: "¿Qué formas de pago aceptan?", respuesta: "[COMPLETAR: efectivo, tarjeta, Yape/Plin, cuotas]" },
+    { pregunta: "Promociones vigentes", respuesta: "[COMPLETAR: promoción del mes y vigencia]" },
+  ],
+  respuestasRapidas: [
+    { atajo: "cita", texto: "¡Listo, {nombre}! Su cita quedó para el [COMPLETAR: día] a las [COMPLETAR: hora]. Le pedimos llegar 10 minutos antes 😊" },
+    { atajo: "preparacion", texto: "{nombre}, para su sesión le recomendamos: [COMPLETAR: indicaciones previas]." },
+    { atajo: "paquetes", texto: "{nombre}, estos son nuestros paquetes: [COMPLETAR: paquetes y precios]. ¿Cuál le interesa?" },
+    { atajo: "ubicacion", texto: "Estamos en [COMPLETAR: dirección]. Aquí la ubicación: [COMPLETAR: enlace de Google Maps]" },
   ],
 };
 
@@ -261,12 +316,13 @@ const SERVICIOS: Plantilla = {
 };
 
 export const RUBROS: readonly Rubro[] = [
-  { clave: "tienda-online", etiqueta: "Tienda online", emoji: "🛍️", descripcion: "Ropa, tecnología, accesorios, Shopify, catálogo por WhatsApp.", plantilla: TIENDA_ONLINE },
-  { clave: "comida", etiqueta: "Comida y restaurantes", emoji: "🍔", descripcion: "Restaurantes, dark kitchens, pastelerías, delivery y reservas.", plantilla: COMIDA },
-  { clave: "inmobiliaria", etiqueta: "Inmobiliaria", emoji: "🏡", descripcion: "Venta y alquiler de departamentos, casas, terrenos y proyectos.", plantilla: INMOBILIARIA },
-  { clave: "odontologia", etiqueta: "Centro odontológico", emoji: "🦷", descripcion: "Consultorios dentales y clínicas: citas, tratamientos y urgencias.", plantilla: ODONTOLOGIA },
-  { clave: "servicios", etiqueta: "Servicios", emoji: "🛠️", descripcion: "Técnicos, limpieza, eventos, consultoría, academias y más.", plantilla: SERVICIOS },
-  { clave: "otros", etiqueta: "Otros", emoji: "✨", descripcion: "Describe tu negocio y la IA arma la plantilla a tu medida.", plantilla: null },
+  { clave: "tienda-online", etiqueta: "Tienda online", emoji: "🛍️", descripcion: "Ropa, tecnología, accesorios, Shopify, catálogo por WhatsApp.", plantilla: TIENDA_ONLINE, agendaSugerida: false },
+  { clave: "comida", etiqueta: "Restaurantes y comida rápida", emoji: "🍔", descripcion: "Hamburguesas, pollerías, pizzas, restaurantes, dark kitchens: delivery, recojo y reservas.", plantilla: COMIDA, agendaSugerida: false },
+  { clave: "salud", etiqueta: "Clínica y salud", emoji: "🩺", descripcion: "Cámara hiperbárica, estética, fisioterapia, nutrición: citas, sesiones y paquetes.", plantilla: SALUD, agendaSugerida: true },
+  { clave: "odontologia", etiqueta: "Centro odontológico", emoji: "🦷", descripcion: "Consultorios dentales y clínicas: citas, tratamientos y urgencias.", plantilla: ODONTOLOGIA, agendaSugerida: true },
+  { clave: "inmobiliaria", etiqueta: "Inmobiliaria", emoji: "🏡", descripcion: "Venta y alquiler de departamentos, casas, terrenos y proyectos.", plantilla: INMOBILIARIA, agendaSugerida: true },
+  { clave: "servicios", etiqueta: "Servicios", emoji: "🛠️", descripcion: "Técnicos, limpieza, eventos, consultoría, academias y más.", plantilla: SERVICIOS, agendaSugerida: true },
+  { clave: "otros", etiqueta: "Otros", emoji: "✨", descripcion: "Describe tu negocio y la IA arma la plantilla a tu medida.", plantilla: null, agendaSugerida: false },
 ];
 
 export function rubroDe(clave: string): Rubro | null {

@@ -174,9 +174,13 @@ export async function tandaRecordatorios(ahora: Date = new Date()): Promise<numb
 
 let timer: NodeJS.Timeout | null = null;
 
-/** Arranca el proceso (cada minuto). Solo con la agenda encendida. */
+/**
+ * Arranca el proceso (cada minuto). Corre siempre: cada pasada pregunta si la
+ * agenda está encendida (090: se enciende desde Configuración sin reiniciar),
+ * y con la agenda apagada la pasada no hace nada.
+ */
 export function iniciarRecordatorios(): void {
-  if (timer || !agendaEnabled()) return;
+  if (timer) return;
   const pasada = () =>
     void tandaRecordatorios().catch((err) =>
       console.error("[recordatorios] la pasada falló:", err instanceof Error ? err.message : err)

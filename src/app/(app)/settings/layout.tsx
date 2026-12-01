@@ -15,7 +15,8 @@ export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   // 069 — Ajustes → API solo existe con la bandera y para quien configura.
-  const api = apiV1Enabled() && canConfigure((await getSessionOrNull())?.role);
+  const configura = canConfigure((await getSessionOrNull())?.role);
+  const api = apiV1Enabled() && configura;
   return (
     <div className="flex h-full flex-col">
       <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
@@ -31,6 +32,7 @@ export default async function SettingsLayout({
           tiktok={isChannelEnabled("tiktok")}
           whatsappQr={isChannelEnabled("whatsapp_qr")}
           api={api}
+          configura={configura}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
       </div>
