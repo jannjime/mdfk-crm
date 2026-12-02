@@ -57,6 +57,11 @@ const prefixes = {
   // 085 — preguntas sin respuesta
   preguntaPendiente: "pq",
   preguntaConversacion: "pqc",
+  // 097 — toma de pedidos
+  menuItem: "mi",
+  zonaDelivery: "zd",
+  pedido: "ped",
+  pedidoItem: "pit",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

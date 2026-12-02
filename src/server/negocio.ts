@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { rubroDe, type ClaveRubro } from "@/lib/rubros";
 import { agendaElegida, fijarAgendaElegida, parseAgendaFlag } from "@/server/agenda/flag";
+import { fijarPedidosElegidos, pedidosElegidos, pedidosEnabled } from "@/server/pedidos/flag";
 
 /**
  * 090 — Tipo de negocio: qué rubro es esta instancia y qué módulos usa.
@@ -13,9 +14,11 @@ import { agendaElegida, fijarAgendaElegida, parseAgendaFlag } from "@/server/age
 export type Negocio = {
   tipo: ClaveRubro | null;
   agenda: boolean | null;
+  /** 097 — Toma de pedidos. `null` = nunca se eligió (manda `PEDIDOS`). */
+  pedidos: boolean | null;
 };
 
-const VACIO: Negocio = { tipo: null, agenda: null };
+const VACIO: Negocio = { tipo: null, agenda: null, pedidos: null };
 
 function leerMetadata(raw: string | null): Record<string, unknown> {
   if (!raw) return {};
@@ -32,7 +35,8 @@ export function normalizarNegocio(v: unknown): Negocio {
   const o = v as Record<string, unknown>;
   const tipo = typeof o.tipo === "string" && rubroDe(o.tipo) ? (o.tipo as ClaveRubro) : null;
   const agenda = typeof o.agenda === "boolean" ? o.agenda : null;
-  return { tipo, agenda };
+  const pedidos = typeof o.pedidos === "boolean" ? o.pedidos : null;
+  return { tipo, agenda, pedidos };
 }
 
 async function filaDeOrganizacion(organizationId?: string | null) {
@@ -61,6 +65,7 @@ export async function saveNegocio(organizationId: string, negocio: Negocio): Pro
     .set({ metadata: JSON.stringify(meta) })
     .where(eq(schema.organization.id, organizationId));
   fijarAgendaElegida(negocio.agenda);
+  fijarPedidosElegidos(negocio.pedidos);
 }
 
 /** Al arrancar: la agenda elegida en pantalla, si la hay. Nunca tumba el arranque. */
@@ -68,6 +73,7 @@ export async function cargarNegocioAlArrancar(): Promise<void> {
   try {
     const n = await getNegocio();
     fijarAgendaElegida(n.agenda);
+    fijarPedidosElegidos(n.pedidos);
   } catch (err) {
     console.error("[boot] no se pudo leer el tipo de negocio:", err instanceof Error ? err.message : err);
   }
@@ -79,4 +85,9 @@ export function estadoAgenda(): { encendida: boolean; origen: "pantalla" | "desp
   return elegida === null
     ? { encendida: parseAgendaFlag(process.env.AGENDA), origen: "despliegue" }
     : { encendida: elegida, origen: "pantalla" };
+}
+
+/** 097 — Para la pantalla: ¿toma pedidos? y de dónde sale. */
+export function estadoPedidos(): { encendida: boolean; origen: "pantalla" | "despliegue" } {
+  return { encendida: pedidosEnabled(), origen: pedidosElegidos() === null ? "despliegue" : "pantalla" };
 }

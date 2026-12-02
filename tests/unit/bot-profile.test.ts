@@ -95,6 +95,8 @@ describe("serializeBotProfile", () => {
       kb: "P: ¿Cuánto cuesta?\nR: $800.",
       resources: [],
       llm: null,
+      // 097 — Módulos: sin toma de pedidos por defecto.
+      modulos: { pedidos: false },
     });
   });
 

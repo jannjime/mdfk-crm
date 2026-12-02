@@ -1,3 +1,4 @@
+import { pedidosEnabled } from "@/server/pedidos/flag";
 import { presetDeBaseUrl } from "@/lib/ai/presets";
 import { asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -52,5 +53,5 @@ export async function GET(req: Request) {
         }
       : null;
 
-  return Response.json(serializeBotProfile(profile, kb, llm));
+  return Response.json(serializeBotProfile(profile, kb, llm, { pedidos: pedidosEnabled() }));
 }

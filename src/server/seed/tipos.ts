@@ -45,4 +45,20 @@ export type DemoDataset = {
   etapas?: { abiertas: readonly string[]; ganada: string; perdida: string };
   laboratorio: { score: number; casos: CasoLab[] };
   respuestas: { atajo: string; texto: string }[];
+  /** 097 — Toma de pedidos: menú, zonas y pedidos de ejemplo (por teléfono del cliente). */
+  pedidos?: {
+    menu: { nombre: string; categoria: string; precioCents: number; descripcion?: string; disponible?: boolean }[];
+    zonas: { nombre: string; costoCents: number }[];
+    ejemplos: {
+      phone: string;
+      estado: "nuevo" | "confirmado" | "en_preparacion" | "en_camino" | "listo" | "entregado";
+      entrega: "delivery" | "recojo";
+      items: { nombre: string; cantidad: number; notas?: string }[];
+      zona?: string;
+      direccion?: string;
+      pago: string;
+      pagado: boolean;
+      hoursAgo: number;
+    }[];
+  };
 };

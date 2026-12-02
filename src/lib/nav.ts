@@ -7,6 +7,7 @@ import {
   ListChecks,
   MessageCircleQuestion,
   Settings,
+  ShoppingBag,
   Sparkles,
   Users,
   type LucideIcon,
@@ -50,15 +51,20 @@ export const SETTINGS_ITEM: NavItem = {
  */
 export function appNavGroups({
   agenda = false,
+  pedidos = false,
   role,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
+  /** 097 — "Pedidos" solo con la toma de pedidos encendida. */
+  pedidos?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar. */
   role?: string | null;
 }): NavGroup[] {
   const trabajo: NavItem[] = [
     { href: "/inbox", label: "Bandeja", icon: Inbox, badge: true },
+    // 097 — En un restaurante, lo segundo que se mira: va junto a la Bandeja.
+    ...(pedidos ? [{ href: "/pedidos", label: "Pedidos", icon: ShoppingBag }] : []),
     { href: "/pipeline", label: "Pipeline", icon: Kanban },
     { href: "/contacts", label: "Contactos", icon: Users },
   ];

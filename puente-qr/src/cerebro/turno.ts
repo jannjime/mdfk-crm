@@ -13,6 +13,9 @@ import {
   pasarAPersona,
   pensar,
   perfil,
+  registrarPedido,
+  verMenu,
+  type Menu,
   type Contexto,
   type LlamadaHerramienta,
   type MensajeLlm,
@@ -22,7 +25,7 @@ import { permitidosDe, revisarSalida } from "./guardas.ts";
 import { dividirMensajes, pausaEscritura } from "./humanizar.ts";
 import { anotar, recordar, type Recuerdo } from "./memoria.ts";
 import { entenderAdjuntos } from "./multimedia.ts";
-import { armarPrompt } from "./prompt.ts";
+import { armarPrompt, textoDelMenu } from "./prompt.ts";
 
 /**
  * Un turno: el CRM despacha la ráfaga del cliente, el cerebro piensa con el
@@ -100,7 +103,12 @@ export function respuestaA409(err: ErrorCrm): string {
 }
 
 /** Lo que un turno arrastra entre herramientas. */
-type Estado = { traspaso: string | null; mensajeCliente: string | null };
+type Estado = {
+  traspaso: string | null;
+  mensajeCliente: string | null;
+  /** 097 — Cifras que el CRM calculó en este turno (el total de un pedido): el filtro las deja pasar. */
+  datosExtra: string[];
+};
 
 function herramientas(p: Perfil, ctx: Contexto | null): unknown[] {
   const tools = new Set(p.profile.tools ?? []);
@@ -182,6 +190,41 @@ function herramientas(p: Perfil, ctx: Contexto | null): unknown[] {
           type: "object",
           properties: { startUtc: { type: "string" } },
           required: ["startUtc"],
+        },
+      },
+    });
+  }
+  // 097 — Toma de pedidos: el agente manda QUÉ se pidió; el CRM pone precios y total.
+  if (p.modulos?.pedidos) {
+    out.push({
+      type: "function",
+      function: {
+        name: "registrar_pedido",
+        description:
+          "Registra el pedido cuando el cliente YA confirmó qué quiere, si es delivery o recojo y (para delivery) la dirección y el distrito. El CRM calcula precios, delivery y total: usa el total que te devuelve.",
+        parameters: {
+          type: "object",
+          properties: {
+            items: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  nombre: { type: "string", description: "Nombre del producto TAL CUAL está en el menú" },
+                  cantidad: { type: "integer", minimum: 1 },
+                  notas: { type: "string", description: "Opcional: «sin cebolla», «término medio», extras…" },
+                },
+                required: ["nombre", "cantidad"],
+              },
+            },
+            entrega: { type: "string", enum: ["delivery", "recojo"] },
+            direccion: { type: "string", description: "Para delivery: calle y número" },
+            zona: { type: "string", description: "Para delivery: el distrito o zona de reparto" },
+            referencia: { type: "string" },
+            pago: { type: "string", description: "Cómo paga: Yape, Plin, efectivo, tarjeta…" },
+            notas: { type: "string" },
+          },
+          required: ["items", "entrega"],
         },
       },
     });
@@ -279,6 +322,42 @@ async function ejecutar(
         await registrarPregunta(conversationId, pregunta, estado.mensajeCliente);
         return "Anotada: el equipo la responderá y le llegará al cliente por aquí. Dile que lo consultas y le escribes, y sigue ayudándolo con lo demás.";
       }
+      case "registrar_pedido": {
+        const items = Array.isArray(args.items) ? (args.items as Record<string, unknown>[]) : [];
+        try {
+          const r = await registrarPedido({
+            conversationId,
+            items: items.map((i) => ({
+              nombre: String(i.nombre ?? ""),
+              cantidad: Math.max(1, Math.floor(Number(i.cantidad ?? 1))),
+              notas: i.notas ? String(i.notas) : null,
+            })),
+            entrega: args.entrega === "recojo" ? "recojo" : "delivery",
+            direccion: args.direccion ? String(args.direccion) : null,
+            zona: args.zona ? String(args.zona) : null,
+            referencia: args.referencia ? String(args.referencia) : null,
+            pago: args.pago ? String(args.pago) : null,
+            notas: args.notas ? String(args.notas) : null,
+          });
+          const p = r.pedido;
+          const detalle = p.items.map((i) => `${i.cantidad} x ${i.nombre} (${i.precio} c/u)${i.notas ? ` — ${i.notas}` : ""}`).join("; ");
+          const texto = `Pedido #${p.numero} registrado: ${detalle}. Subtotal ${p.subtotal}${p.entrega === "delivery" ? `, delivery ${p.delivery}` : ""}. TOTAL ${p.total}. Confírmale al cliente el número de pedido y el total EXACTO.`;
+          estado.datosExtra.push(texto);
+          return texto;
+        } catch (err) {
+          if (err instanceof ErrorCrm) {
+            const extra = err.extra as { disponibles?: string[]; zonas?: { nombre: string; costo?: string }[] };
+            if (err.code === "fuera_de_zona") {
+              return `No se registró: no hacemos delivery a esa zona. Zonas de reparto: ${(extra.zonas ?? []).map((z) => z.nombre).join(", ") || "ninguna"}. Ofrécele recojo o pregúntale otra dirección.`;
+            }
+            if (err.code === "producto_no_existe" || err.code === "agotado") {
+              return `No se registró: ${err.message}. Lo disponible hoy: ${(extra.disponibles ?? []).join(", ")}. Ofrécele una alternativa del menú.`;
+            }
+            return `No se registró el pedido: ${err.message}`;
+          }
+          throw err;
+        }
+      }
       case "pasar_a_persona":
         // Se hace DESPUÉS de enviar la despedida (el CRM pausa la IA al traspasar).
         estado.traspaso = ["cliente", "modelo", "hostilidad"].includes(String(args.motivo)) ? String(args.motivo) : "cliente";
@@ -360,19 +439,31 @@ export async function atenderTurno(d: Despacho): Promise<void> {
   }
   anotar(convId, nuevos);
 
+  // 097 — Con toma de pedidos, el menú del día va en las instrucciones.
+  const menu: Menu | null = p.modulos?.pedidos ? await verMenu().catch(() => null) : null;
+
   const mensajes: MensajeLlm[] = [
-    { role: "system", content: armarPrompt(p, ctx) },
+    { role: "system", content: armarPrompt(p, ctx, menu) },
     ...historial(recordar(convId)),
   ];
   const ultimo = [...nuevos].reverse().find((n) => n.rol === "cliente");
-  const estado: Estado = { traspaso: null, mensajeCliente: ultimo?.texto ?? null };
+  const estado: Estado = { traspaso: null, mensajeCliente: ultimo?.texto ?? null, datosExtra: [] };
 
   let texto = await pensarRespuesta(p, ctx, convId, [...mensajes], estado);
 
   // Filtros de salida (no en el Laboratorio: ahí se evalúa al modelo tal cual).
   if (!d.conversation.test && texto) {
     const permitidos = permitidosDe(
-      [p.profile.instructions, p.profile.greeting, p.profile.tone, p.kb, ...(p.resources ?? []).map((r) => r.url)]
+      [
+        p.profile.instructions,
+        p.profile.greeting,
+        p.profile.tone,
+        p.kb,
+        ...(p.resources ?? []).map((r) => r.url),
+        // 097 — Los precios del menú y el total que calculó el CRM también son datos del negocio.
+        menu ? textoDelMenu(menu) : "",
+        ...estado.datosExtra,
+      ]
         .filter(Boolean)
         .join("\n")
     );

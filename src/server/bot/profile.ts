@@ -33,7 +33,15 @@ export type BotLlm = {
   provider?: "openrouter" | "openai_compatible";
 } | null;
 
-export function serializeBotProfile(profile: AgentProfile, kb: KbEntry[], llm: BotLlm = null) {
+/** 097 — Módulos encendidos: el cerebro agrega las herramientas de cada uno. */
+export type BotModulos = { pedidos: boolean };
+
+export function serializeBotProfile(
+  profile: AgentProfile,
+  kb: KbEntry[],
+  llm: BotLlm = null,
+  modulos: BotModulos = { pedidos: false }
+) {
   return {
     profile: {
       name: profile.name,
@@ -47,5 +55,6 @@ export function serializeBotProfile(profile: AgentProfile, kb: KbEntry[], llm: B
     kb: renderKb(kb),
     resources: [] as { label: string; url: string }[],
     llm,
+    modulos,
   };
 }

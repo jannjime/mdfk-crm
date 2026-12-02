@@ -30,7 +30,7 @@ try {
   let r = await api("/api/auth/sign-up/email", { method: "POST", data: { ...OWNER, name: "Dueño" } });
   if (!r.ok()) r = await api("/api/auth/sign-in/email", { method: "POST", data: OWNER });
   ok("el dueño entra", r.ok());
-  r = await api("/api/settings/negocio", { method: "PUT", data: { tipo: "comida", agenda: false } });
+  r = await api("/api/settings/negocio", { method: "PUT", data: { tipo: "comida", agenda: false, pedidos: true } });
   ok("tipo de negocio: comida", r.ok(), String(r.status()));
 
   console.log("\n== Cargar la demo desde la Bandeja ==");
@@ -76,6 +76,17 @@ try {
   await page.goto(`${BASE}/lab`);
   await page.getByText(/1 hallazgo/).first().waitFor({ timeout: 15000 }).catch(() => {});
   await page.screenshot({ path: ".tmp/burger-3-lab.png" });
+
+  console.log("\n== 097 · Menú y pedidos de la demo ==");
+  const m = await (await api("/api/menu")).json();
+  ok("menú con 15 productos y 6 zonas", m.productos?.length === 15 && m.zonas?.length === 6, `${m.productos?.length}/${m.zonas?.length}`);
+  const ped = await (await api("/api/pedidos")).json();
+  ok("4 pedidos de ejemplo en el tablero", ped.pedidos?.length === 4, String(ped.pedidos?.length));
+  const pedLucia = ped.pedidos?.find((p) => p.clienteNombre === "Lucía Paredes");
+  ok("el de Lucía: en camino, S/ 74.00, pagado con Yape", pedLucia?.estado === "en_camino" && pedLucia?.totalCents === 7400 && pedLucia?.pagado === true, JSON.stringify(pedLucia)?.slice(0, 200));
+  await page.goto(`${BASE}/pedidos`);
+  await page.getByTestId("pedido-1").waitFor();
+  await page.screenshot({ path: ".tmp/burger-4-pedidos.png" });
 
   console.log("\n== Exportar ==");
   r = await api("/api/contacts/export");
