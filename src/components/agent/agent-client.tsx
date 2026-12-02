@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plus, Sparkles, Trash2 } from "lucide-react";
 import { BrainStatusCard } from "@/components/agent/brain-status-card";
 import { RubroSection } from "@/components/agent/rubro-section";
+import { ProbarAgente } from "@/components/agent/probar-agente";
 import { externalDown, type BrainStatusDto } from "@/lib/brain-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -232,6 +233,8 @@ export function AgentClient() {
             </Link>
           </CardContent>
         </Card>
+        {/* 096 — Probar el agente sin WhatsApp (solo con un agente conectado). */}
+        {brainConnected && <ProbarAgente />}
         <RubroSection onAplicada={() => void refetch()} />
         <RolSection
           profile={profile}

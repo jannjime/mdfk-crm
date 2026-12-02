@@ -30,6 +30,7 @@
     "test:e2e:exportar-clientes": "node --env-file=.env scripts/e2e-exportar-clientes.mjs",
     "test:e2e:tipo-negocio": "node --env-file=.env scripts/e2e-tipo-negocio.mjs",
     "test:e2e:demo-hamburgueseria": "node --env-file=.env scripts/e2e-demo-hamburgueseria.mjs",
+    "test:e2e:probar-agente": "node --env-file=.env scripts/e2e-probar-agente.mjs",
     "test:e2e:reacciones": "node --env-file=.env scripts/e2e-reacciones.mjs",
     "test:e2e:no-se-pierda": "node --env-file=.env scripts/e2e-que-no-se-pierda-nada.mjs",
     "test:e2e:una-respuesta": "node --env-file=.env scripts/e2e-una-respuesta.mjs",
