@@ -52,7 +52,7 @@ test("092: el agente contesta lo que el cliente dijo en una nota de voz", async 
     globalThis.fetch = original;
   }
   assert.equal(llamadasLlm.length, 2, "una para transcribir y otra para contestar");
-  assert.equal(llamadasLlm[0]!.model, "google/gemini-2.5-flash");
+  assert.match(llamadasLlm[0]!.model, /^google\/gemini/, "un Gemini del catálogo (o el respaldo)");
   assert.equal(llamadasLlm[1]!.model, "openai/gpt-4o-mini", "conversa con el modelo del negocio");
   const conversacion = JSON.stringify(llamadasLlm[1]!.messages);
   assert.match(conversacion, /Nota de voz del cliente, transcrita.*Bravaza en combo para recoger/);

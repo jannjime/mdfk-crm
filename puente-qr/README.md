@@ -28,7 +28,7 @@ cada audio y describe cada foto (productos, comprobantes de Yape/Plin, textos)
 con un modelo multimodal, por el mismo proxy del CRM y con la llave de
 Ajustes → IA.
 
-- Con **OpenRouter** usa `google/gemini-2.5-flash` (barato y rápido).
+- Con **OpenRouter** elige solo, del catálogo vivo de OpenRouter, el Gemini Flash más nuevo que acepte audio o imagen (barato y rápido). Si OpenRouter retira un modelo, toma el siguiente sin tocar nada.
 - Con otro proveedor usa el mismo modelo del negocio: si no acepta audio, el
   agente pide con amabilidad que se lo escriban, como antes.
 - Para elegir otro modelo: variable `MODELO_MULTIMEDIA` en este servicio
