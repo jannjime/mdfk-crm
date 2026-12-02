@@ -63,8 +63,74 @@ export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 export const MAX_IMAGEN_BYTES = 6 * 1024 * 1024;
 const TIMEOUT_MS = 45_000;
 
-/** El modelo multimodal por defecto en OpenRouter: barato, rápido, buen español. */
+/**
+ * Respaldo si no se puede leer el catálogo de OpenRouter. 095: el modelo NO se
+ * fija en el código: OpenRouter retira modelos (gemini-2.5-flash se retiró y
+ * los audios dejaron de entenderse). Se elige del catálogo vivo.
+ */
 export const MODELO_MULTIMEDIA_OPENROUTER = "google/gemini-2.5-flash";
+
+export type ModeloCatalogo = { id: string; entradas: string[]; precio: number };
+
+const URL_CATALOGO = "https://openrouter.ai/api/v1/models";
+const CATALOGO_TTL_MS = 6 * 60 * 60 * 1000;
+let catalogoCache: { at: number; modelos: ModeloCatalogo[] } | null = null;
+
+/** Olvida el catálogo (cuando el proveedor dice que un modelo ya no existe). */
+export function olvidarCatalogo(): void {
+  catalogoCache = null;
+}
+
+/** El catálogo público de OpenRouter (sin llave), en caché 6 h. `[]` si falla. */
+export async function catalogoOpenRouter(): Promise<ModeloCatalogo[]> {
+  if (catalogoCache && Date.now() - catalogoCache.at < CATALOGO_TTL_MS) return catalogoCache.modelos;
+  try {
+    const res = await fetch(URL_CATALOGO, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return catalogoCache?.modelos ?? [];
+    const b = (await res.json()) as {
+      data?: { id?: string; architecture?: { input_modalities?: string[] }; pricing?: { prompt?: string } }[];
+    };
+    const modelos = (b.data ?? [])
+      .filter((m) => typeof m.id === "string")
+      .map((m) => ({
+        id: m.id!,
+        entradas: m.architecture?.input_modalities ?? [],
+        precio: Number(m.pricing?.prompt ?? "NaN"),
+      }));
+    if (modelos.length) catalogoCache = { at: Date.now(), modelos };
+    return modelos;
+  } catch {
+    return catalogoCache?.modelos ?? [];
+  }
+}
+
+/** La versión de un Gemini («google/gemini-3.1-flash» → 3.1), o 0. */
+function versionGemini(id: string): number {
+  const v = /gemini-(\d+(?:\.\d+)?)/.exec(id)?.[1];
+  return v ? Number(v) : 0;
+}
+
+/**
+ * Del catálogo, el mejor modelo que acepta `necesita` (audio o imagen):
+ * primero el Gemini Flash más nuevo (barato y bueno en español), luego
+ * cualquier Gemini, luego el más barato que lo acepte. Sin gratuitos (se
+ * saturan). `null` si ninguno sirve.
+ */
+export function elegirModelo(catalogo: ModeloCatalogo[], necesita: "audio" | "image"): string | null {
+  const aptos = catalogo.filter(
+    (m) => m.entradas.includes(necesita) && m.entradas.includes("text") && !m.id.endsWith(":free") && !(m.precio < 0)
+  );
+  if (!aptos.length) return null;
+  const porVersion = (xs: ModeloCatalogo[]) =>
+    [...xs].sort((a, b) => versionGemini(b.id) - versionGemini(a.id) || a.precio - b.precio)[0]!.id;
+  const flash = aptos.filter((m) => /^google\/gemini-[\d.]+-flash$/.test(m.id));
+  if (flash.length) return porVersion(flash);
+  const flashVariantes = aptos.filter((m) => /^google\/gemini-[\d.]+-flash/.test(m.id) && !/lite/.test(m.id));
+  if (flashVariantes.length) return porVersion(flashVariantes);
+  const gemini = aptos.filter((m) => /^google\/gemini/.test(m.id));
+  if (gemini.length) return porVersion(gemini);
+  return [...aptos].sort((a, b) => (Number.isFinite(a.precio) ? a.precio : 1e9) - (Number.isFinite(b.precio) ? b.precio : 1e9))[0]!.id;
+}
 
 export type MensajeConAdjunto = {
   id: string;
@@ -76,13 +142,19 @@ export type MensajeConAdjunto = {
 
 /**
  * Con qué modelo se escucha y se mira. `MODELO_MULTIMEDIA` manda; si no, en
- * OpenRouter uno multimodal fijo, y con otro proveedor el mismo del negocio
- * (gpt-4o-mini, por ejemplo, ve fotos; si no oye audio, se cae al respaldo).
+ * OpenRouter el mejor del catálogo vivo que acepte ese tipo (095), y con otro
+ * proveedor el mismo del negocio (si no oye audio, se cae al respaldo).
  */
-export function modeloMultimedia(llm: NonNullable<Perfil["llm"]>, env = process.env): string {
+export async function modeloMultimedia(
+  llm: NonNullable<Perfil["llm"]>,
+  necesita: "audio" | "image",
+  env: NodeJS.ProcessEnv = process.env,
+  catalogo: () => Promise<ModeloCatalogo[]> = catalogoOpenRouter
+): Promise<string> {
   const elegido = env.MODELO_MULTIMEDIA?.trim();
   if (elegido) return elegido;
-  return llm.provider === "openrouter" ? MODELO_MULTIMEDIA_OPENROUTER : llm.model;
+  if (llm.provider !== "openrouter") return llm.model;
+  return elegirModelo(await catalogo(), necesita) ?? MODELO_MULTIMEDIA_OPENROUTER;
 }
 
 /** El `format` de `input_audio` a partir del tipo MIME. */
@@ -147,6 +219,7 @@ export async function entenderAdjunto(
     bajarCon?: typeof bajar;
     env?: NodeJS.ProcessEnv;
     convertir?: (d: Buffer) => Promise<Buffer | null>;
+    catalogo?: () => Promise<ModeloCatalogo[]>;
   } = {}
 ): Promise<string | null> {
   if (m.type !== "audio" && m.type !== "image") return null;
@@ -164,7 +237,7 @@ export async function entenderAdjunto(
     }
     const mime = archivo.mime || m.mimeType || "";
     const b64 = archivo.datos.toString("base64");
-    const model = modeloMultimedia(llm, deps.env);
+    const model = await modeloMultimedia(llm, m.type === "audio" ? "audio" : "image", deps.env, deps.catalogo);
 
     if (m.type === "audio") {
       if (archivo.datos.length > MAX_AUDIO_BYTES) {
@@ -225,6 +298,8 @@ export async function entenderAdjunto(
     if (d) logger.info({ model }, "[cerebro] foto descrita");
     return d ? textoDeImagen(d.slice(0, 1200), m.caption) : null;
   } catch (err) {
+    // 095 — Si el modelo ya no existe, la próxima vez se vuelve a leer el catálogo.
+    if (/no longer available|not a valid model|model.*not found/i.test(String(err))) olvidarCatalogo();
     logger.warn({ err: String(err), tipo: m.type }, "[cerebro] no se pudo entender el adjunto; se pide por texto");
     return null;
   }
