@@ -76,6 +76,8 @@ export type Rubro = {
    * encendida. El dueño la puede cambiar igual en «Tipo de negocio».
    */
   agendaSugerida: boolean;
+  /** 097 — Si la toma de pedidos arranca encendida para este rubro. */
+  pedidosSugeridos?: boolean;
 };
 
 const TIENDA_ONLINE: Plantilla = {
@@ -317,7 +319,7 @@ const SERVICIOS: Plantilla = {
 
 export const RUBROS: readonly Rubro[] = [
   { clave: "tienda-online", etiqueta: "Tienda online", emoji: "🛍️", descripcion: "Ropa, tecnología, accesorios, Shopify, catálogo por WhatsApp.", plantilla: TIENDA_ONLINE, agendaSugerida: false },
-  { clave: "comida", etiqueta: "Restaurantes y comida rápida", emoji: "🍔", descripcion: "Hamburguesas, pollerías, pizzas, restaurantes, dark kitchens: delivery, recojo y reservas.", plantilla: COMIDA, agendaSugerida: false },
+  { clave: "comida", etiqueta: "Restaurantes y comida rápida", emoji: "🍔", descripcion: "Hamburguesas, pollerías, pizzas, restaurantes, dark kitchens: delivery, recojo y reservas.", plantilla: COMIDA, agendaSugerida: false, pedidosSugeridos: true },
   { clave: "salud", etiqueta: "Clínica y salud", emoji: "🩺", descripcion: "Cámara hiperbárica, estética, fisioterapia, nutrición: citas, sesiones y paquetes.", plantilla: SALUD, agendaSugerida: true },
   { clave: "odontologia", etiqueta: "Centro odontológico", emoji: "🦷", descripcion: "Consultorios dentales y clínicas: citas, tratamientos y urgencias.", plantilla: ODONTOLOGIA, agendaSugerida: true },
   { clave: "inmobiliaria", etiqueta: "Inmobiliaria", emoji: "🏡", descripcion: "Venta y alquiler de departamentos, casas, terrenos y proyectos.", plantilla: INMOBILIARIA, agendaSugerida: true },

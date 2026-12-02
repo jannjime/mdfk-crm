@@ -10,7 +10,9 @@ export class ErrorCrm extends Error {
     public readonly code: string | null,
     message: string,
     /** 086 — Los horarios ofrecidos que el CRM devuelve junto a un 409 de agenda. */
-    public readonly slots: { startUtc: string; label: string }[] = []
+    public readonly slots: { startUtc: string; label: string }[] = [],
+    /** 097 — El resto del cuerpo del error (productos disponibles, zonas…). */
+    public readonly extra: Record<string, unknown> = {}
   ) {
     super(message);
   }
@@ -37,12 +39,14 @@ async function llamar<T>(
     let code: string | null = null;
     let msg = `CRM ${res.status} en ${ruta}`;
     let slots: { startUtc: string; label: string }[] = [];
+    let extra: Record<string, unknown> = {};
     try {
-      const b = (await res.json()) as {
+      const b = (await res.json()) as Record<string, unknown> & {
         error?: { code?: string; message?: string };
         slots?: { startUtc?: unknown; label?: unknown }[];
       };
       code = b.error?.code ?? null;
+      extra = b;
       if (b.error?.message) msg = `${msg}: ${b.error.message}`;
       slots = (b.slots ?? [])
         .filter((x) => typeof x.startUtc === "string" && typeof x.label === "string")
@@ -50,7 +54,7 @@ async function llamar<T>(
     } catch {
       // sin cuerpo
     }
-    throw new ErrorCrm(res.status, code, msg, slots);
+    throw new ErrorCrm(res.status, code, msg, slots, extra);
   }
   return (await res.json().catch(() => ({}))) as T;
 }
@@ -67,6 +71,8 @@ export type Perfil = {
   };
   kb: string;
   resources?: { label: string; url: string }[];
+  /** 097 — Módulos encendidos en el CRM (toma de pedidos…). */
+  modulos?: { pedidos?: boolean };
   /** 092 — `provider`: con OpenRouter se puede pedir un modelo multimodal. */
   llm: { path: string; model: string; provider?: "openrouter" | "openai_compatible" } | null;
 };
@@ -117,6 +123,11 @@ export const reprogramar = (conversationId: string, startUtc: string) =>
 let perfilCache: { valor: Perfil; hasta: number } | null = null;
 
 /** El perfil cambia poco: se guarda 30 s para no pedirlo en cada mensaje. */
+/** Para las pruebas: olvida el perfil en caché. */
+export function olvidarPerfil(): void {
+  perfilCache = null;
+}
+
 export async function perfil(): Promise<Perfil> {
   if (perfilCache && perfilCache.hasta > Date.now()) return perfilCache.valor;
   const valor = await llamar<Perfil>("/api/bot/profile");
@@ -187,3 +198,44 @@ export async function pensar(
   const m = r.choices?.[0]?.message;
   return { content: m?.content ?? null, tool_calls: m?.tool_calls ?? [] };
 }
+
+// ---------------------------------------------------------------- 097 Pedidos
+
+export type Menu = {
+  moneda: string;
+  productos: { id: string; nombre: string; categoria: string | null; descripcion: string | null; precio: string }[];
+  agotados: string[];
+  zonas: { nombre: string; costo: string }[];
+};
+
+/** El menú de hoy (solo lo disponible). `null` si el módulo está apagado. */
+export async function verMenu(): Promise<Menu | null> {
+  try {
+    return await llamar<Menu>("/api/bot/menu");
+  } catch (err) {
+    if (err instanceof ErrorCrm && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export type PedidoRegistrado = {
+  pedido: {
+    numero: number;
+    entrega: "delivery" | "recojo";
+    items: { nombre: string; cantidad: number; precio: string; notas: string | null }[];
+    subtotal: string;
+    delivery: string;
+    total: string;
+  };
+};
+
+export const registrarPedido = (b: {
+  conversationId: string;
+  items: { nombre: string; cantidad: number; notas?: string | null }[];
+  entrega: "delivery" | "recojo";
+  direccion?: string | null;
+  zona?: string | null;
+  referencia?: string | null;
+  pago?: string | null;
+  notas?: string | null;
+}) => llamar<PedidoRegistrado>("/api/bot/pedidos", { method: "POST", body: b });

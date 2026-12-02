@@ -1810,3 +1810,106 @@ export const avisoPreguntas = pgTable("aviso_preguntas", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/* ============================================================
+ * 097 — Toma de pedidos (restaurantes y comida rápida)
+ * ============================================================ */
+
+/** Un producto del menú. El precio lo pone el negocio: el agente nunca lo inventa. */
+export const menuItem = pgTable(
+  "menu_item",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    descripcion: text("descripcion"),
+    categoria: text("categoria"),
+    /** En CENTAVOS ENTEROS de la moneda del negocio. */
+    precioCents: integer("precio_cents").notNull(),
+    /** «Agotado hoy»: el agente no lo ofrece y no se puede pedir. */
+    disponible: boolean("disponible").notNull().default(true),
+    orden: integer("orden").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("menu_item_org_idx").on(t.organizationId, t.orden)]
+);
+
+/** Una zona de reparto y lo que cuesta llevar ahí. Sin zonas, el delivery no cobra. */
+export const zonaDelivery = pgTable(
+  "zona_delivery",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    costoCents: integer("costo_cents").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("zona_delivery_org_idx").on(t.organizationId)]
+);
+
+export const pedido = pgTable(
+  "pedido",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Correlativo por negocio: «Pedido #12». */
+    numero: integer("numero").notNull(),
+    contactId: text("contact_id").references(() => contact.id, { onDelete: "set null" }),
+    conversationId: text("conversation_id").references(() => conversation.id, { onDelete: "set null" }),
+    /** Snapshot: el pedido se lee igual aunque el contacto cambie o se borre. */
+    clienteNombre: text("cliente_nombre"),
+    clienteTelefono: text("cliente_telefono"),
+    estado: text("estado", {
+      enum: ["nuevo", "confirmado", "en_preparacion", "en_camino", "listo", "entregado", "cancelado"],
+    })
+      .notNull()
+      .default("nuevo"),
+    entrega: text("entrega", { enum: ["delivery", "recojo"] }).notNull(),
+    direccion: text("direccion"),
+    zona: text("zona"),
+    referencia: text("referencia"),
+    pago: text("pago"),
+    pagado: boolean("pagado").notNull().default(false),
+    notas: text("notas"),
+    subtotalCents: integer("subtotal_cents").notNull(),
+    deliveryCents: integer("delivery_cents").notNull().default(0),
+    totalCents: integer("total_cents").notNull(),
+    currency: text("currency").notNull(),
+    /** Quién lo tomó: el agente o una persona del equipo. */
+    origen: text("origen", { enum: ["agente", "equipo"] }).notNull().default("agente"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pedido_org_numero_uq").on(t.organizationId, t.numero),
+    index("pedido_org_estado_idx").on(t.organizationId, t.estado, t.createdAt),
+  ]
+);
+
+export const pedidoItem = pgTable(
+  "pedido_item",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    pedidoId: text("pedido_id")
+      .notNull()
+      .references(() => pedido.id, { onDelete: "cascade" }),
+    menuItemId: text("menu_item_id").references(() => menuItem.id, { onDelete: "set null" }),
+    /** Snapshot del nombre y el precio al momento del pedido. */
+    nombre: text("nombre").notNull(),
+    precioUnitCents: integer("precio_unit_cents").notNull(),
+    cantidad: integer("cantidad").notNull(),
+    /** «sin cebolla», «término medio»… */
+    notas: text("notas"),
+  },
+  (t) => [index("pedido_item_pedido_idx").on(t.pedidoId)]
+);

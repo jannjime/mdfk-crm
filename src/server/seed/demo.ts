@@ -4,6 +4,7 @@ import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { RESPUESTAS_DEMO } from "@/server/quick-replies";
 import { ajustarEtapas } from "@/server/rubros/aplicar";
+import { crearPedido } from "@/server/pedidos";
 import { HAMBURGUESERIA } from "@/server/seed/demo-hamburgueseria";
 import type { CasoLab, DemoContacto, DemoDataset, DemoKb } from "@/server/seed/tipos";
 
@@ -292,6 +293,8 @@ export async function seedDemo(
   // --- Contactos + conversaciones + mensajes + leads ---
   const now = Date.now();
   let position = 0;
+  // 097 — Para los pedidos de ejemplo: teléfono → conversación.
+  const convPorTelefono = new Map<string, string>();
   for (const c of demo.contactos) {
     const contactId = newId("contact");
     await db.insert(schema.contact).values({
@@ -319,6 +322,7 @@ export async function seedDemo(
       unreadCount: c.thread[c.thread.length - 1]?.dir === "in" ? 1 : 0,
       ...(c.atendidaPorPersona ? { aiEnabled: false } : {}),
     });
+    convPorTelefono.set(c.phone, conversationId);
 
     for (const msg of c.thread) {
       const at = new Date(now - msg.hoursAgo * HOURS);
@@ -398,6 +402,46 @@ export async function seedDemo(
     .insert(schema.quickReply)
     .values(demo.respuestas.map((r) => ({ id: newId("quickReply"), organizationId, ...r })))
     .onConflictDoNothing({ target: [schema.quickReply.organizationId, schema.quickReply.atajo] });
+
+  // 097 — Menú, zonas y pedidos de ejemplo (reemplazan los de la organización).
+  if (demo.pedidos) {
+    await db.delete(schema.pedido).where(eq(schema.pedido.organizationId, organizationId));
+    await db.delete(schema.menuItem).where(eq(schema.menuItem.organizationId, organizationId));
+    await db.delete(schema.zonaDelivery).where(eq(schema.zonaDelivery.organizationId, organizationId));
+    await db.insert(schema.menuItem).values(
+      demo.pedidos.menu.map((m, i) => ({
+        id: newId("menuItem"),
+        organizationId,
+        nombre: m.nombre,
+        categoria: m.categoria,
+        descripcion: m.descripcion ?? null,
+        precioCents: m.precioCents,
+        disponible: m.disponible ?? true,
+        orden: i,
+      }))
+    );
+    await db.insert(schema.zonaDelivery).values(
+      demo.pedidos.zonas.map((z) => ({ id: newId("zonaDelivery"), organizationId, ...z }))
+    );
+    // Del más viejo al más nuevo: así los números salen en orden.
+    const ejemplos = [...demo.pedidos.ejemplos].sort((a, b) => b.hoursAgo - a.hoursAgo);
+    for (const e of ejemplos) {
+      const p = await crearPedido(organizationId, {
+        conversationId: convPorTelefono.get(e.phone) ?? null,
+        items: e.items,
+        entrega: e.entrega,
+        zona: e.zona ?? null,
+        direccion: e.direccion ?? null,
+        pago: e.pago,
+        origen: "agente",
+      });
+      const at = new Date(now - e.hoursAgo * HOURS);
+      await db
+        .update(schema.pedido)
+        .set({ estado: e.estado, pagado: e.pagado, createdAt: at, updatedAt: at })
+        .where(eq(schema.pedido.id, p.id));
+    }
+  }
 
   return { contacts: demo.contactos.length, kbEntries: demo.kb.length, demo: demo.clave };
 }

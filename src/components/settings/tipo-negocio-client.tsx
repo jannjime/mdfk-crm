@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { RUBROS, rubroDe, type ClaveRubro, type Plantilla } from "@/lib/rubros";
 
-type Negocio = { tipo: ClaveRubro | null; agenda: boolean | null };
+type Negocio = { tipo: ClaveRubro | null; agenda: boolean | null; pedidos?: boolean | null };
 type EstadoAgenda = { encendida: boolean; origen: "pantalla" | "despliegue" };
 
 /**
@@ -22,13 +22,16 @@ type EstadoAgenda = { encendida: boolean; origen: "pantalla" | "despliegue" };
 export function TipoNegocioClient({
   inicial,
   agenda: agendaInicial,
+  pedidos: pedidosInicial = { encendida: false, origen: "despliegue" },
 }: {
   inicial: Negocio;
   agenda: EstadoAgenda;
+  pedidos?: EstadoAgenda;
 }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<ClaveRubro | null>(inicial.tipo);
   const [agenda, setAgenda] = useState(agendaInicial.encendida);
+  const [pedidos, setPedidos] = useState(pedidosInicial.encendida);
   const [cargarPlantilla, setCargarPlantilla] = useState(inicial.tipo === null);
   const [descripcion, setDescripcion] = useState("");
   const [guardando, setGuardando] = useState<string | null>(null);
@@ -46,9 +49,11 @@ export function TipoNegocioClient({
     // Al cambiar de rubro se sugiere lo suyo; el dueño puede cambiarlo.
     if (clave !== inicial.tipo) {
       setAgenda(rubroDe(clave)?.agendaSugerida ?? false);
+      setPedidos(rubroDe(clave)?.pedidosSugeridos ?? false);
       setCargarPlantilla(true);
     } else {
       setAgenda(agendaInicial.encendida);
+      setPedidos(pedidosInicial.encendida);
       setCargarPlantilla(false);
     }
   }
@@ -77,7 +82,7 @@ export function TipoNegocioClient({
     setGuardando("Guardando el tipo de negocio…");
     const r1 = await json("/api/settings/negocio", {
       method: "PUT",
-      body: JSON.stringify({ tipo, agenda }),
+      body: JSON.stringify({ tipo, agenda, pedidos }),
     });
     if (!r1.ok) {
       setGuardando(null);
@@ -87,6 +92,7 @@ export function TipoNegocioClient({
 
     const partes = [`Listo: ahora el CRM está configurado para «${rubro?.etiqueta}».`];
     partes.push(agenda ? "La agenda de citas está encendida." : "La agenda de citas está apagada.");
+    partes.push(pedidos ? "La toma de pedidos está encendida." : "La toma de pedidos está apagada.");
 
     if (cargarPlantilla) {
       let cuerpo: { rubro: ClaveRubro } | { plantilla: Plantilla } = { rubro: tipo };
@@ -187,18 +193,15 @@ export function TipoNegocioClient({
                 </div>
                 <Switch checked={agenda} label="Agenda de citas" onCheckedChange={setAgenda} />
               </div>
-              <div className="flex items-start justify-between gap-4 opacity-60">
+              <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-sm">Toma de pedidos</p>
                   <p className="text-xs text-muted-foreground">
-                    Menú con precios, el agente arma el pedido y una pantalla de pedidos en tiempo
-                    real. Próximamente; mientras tanto, la plantilla de comida lleva los pedidos por
-                    el pipeline.
+                    Menú con precios, zonas de delivery, el agente toma el pedido y calcula el total, y un tablero
+                    de pedidos en tiempo real con avisos automáticos al cliente. Para restaurantes y comida rápida.
                   </p>
                 </div>
-                <span className="whitespace-nowrap rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-                  Pronto
-                </span>
+                <Switch checked={pedidos} label="Toma de pedidos" onCheckedChange={setPedidos} />
               </div>
 
               <label className="flex items-start gap-2 border-t pt-4 text-sm">

@@ -31,9 +31,9 @@ describe("090 · tipo de negocio", () => {
   });
 
   it("normaliza lo guardado: rubros desconocidos y basura caen a «sin elegir»", () => {
-    expect(normalizarNegocio({ tipo: "comida", agenda: false })).toEqual({ tipo: "comida", agenda: false });
-    expect(normalizarNegocio({ tipo: "nave-espacial", agenda: "si" })).toEqual({ tipo: null, agenda: null });
-    expect(normalizarNegocio(null)).toEqual({ tipo: null, agenda: null });
+    expect(normalizarNegocio({ tipo: "comida", agenda: false, pedidos: true })).toEqual({ tipo: "comida", agenda: false, pedidos: true });
+    expect(normalizarNegocio({ tipo: "nave-espacial", agenda: "si" })).toEqual({ tipo: null, agenda: null, pedidos: null });
+    expect(normalizarNegocio(null)).toEqual({ tipo: null, agenda: null, pedidos: null });
   });
 
   it("«Tipo de negocio» solo aparece para quien configura", () => {

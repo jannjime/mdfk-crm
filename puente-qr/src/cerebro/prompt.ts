@@ -1,4 +1,4 @@
-import type { Contexto, Perfil } from "./crm-bot.ts";
+import type { Contexto, Menu, Perfil } from "./crm-bot.ts";
 import { SEPARADOR } from "./humanizar.ts";
 
 /**
@@ -6,7 +6,7 @@ import { SEPARADOR } from "./humanizar.ts";
  * regla estricta de precios, usar herramientas sin quedarse callado) + lo
  * que el negocio guardó en el CRM (la entrevista o lo que editó a mano).
  */
-export function armarPrompt(p: Perfil, ctx: Contexto | null): string {
+export function armarPrompt(p: Perfil, ctx: Contexto | null, menu: Menu | null = null): string {
   const pr = p.profile;
   const partes: string[] = [];
   partes.push(
@@ -42,6 +42,11 @@ export function armarPrompt(p: Perfil, ctx: Contexto | null): string {
     }
   }
 
+  if (menu) {
+    partes.push(`## Menú de hoy (para tomar pedidos)\n${textoDelMenu(menu)}
+Toma de pedidos: confirma qué quiere y cuántos, extras o indicaciones, si es delivery o recojo, y para delivery la dirección y el distrito (debe estar en las zonas de reparto), y cómo paga. Cuando el cliente confirme, llama registrar_pedido y dile el número de pedido y el TOTAL que te devuelve. No calcules tú el total. No ofrezcas productos agotados.`);
+  }
+
   partes.push(`## Cómo escribes (reglas fijas)
 - Como una PERSONA real por WhatsApp: natural, cercano, frases cortas. Una pregunta a la vez.
 - Mensajes cortos: 1 a 3 frases. Si tienes que decir varias cosas, pártelas en 2 o 3 mensajes separados por ${SEPARADOR} (tres barras), una idea por mensaje. Nada de listas largas ni ladrillos de texto.
@@ -62,4 +67,22 @@ Di ÚNICAMENTE las cifras de dinero que aparecen tal cual en tus datos. No calcu
 - registrar_pregunta: si el cliente pregunta algo del negocio que NO está en tus datos y parece importante o básico (horarios especiales, si aceptan un seguro, para qué sirve algo, contraindicaciones…), NO lo inventes: llama registrar_pregunta con la pregunta corta y general, dile que lo consultas con el equipo y que le escribes por aquí, y sigue atendiendo lo demás. No la uses para saludos, temas fuera del negocio ni cosas que ya respondiste.
 - pasar_a_persona: si pide hablar con alguien, hay un reclamo, un tema delicado o lo que dicen tus reglas de escalado. Despídete con naturalidad ANTES («te paso con el equipo, en un ratito te escriben»).`);
   return partes.join("\n\n");
+}
+
+/** 097 — El menú como texto: productos con precio, agotados y zonas de reparto. */
+export function textoDelMenu(m: Menu): string {
+  const porCategoria = new Map<string, string[]>();
+  for (const x of m.productos) {
+    const c = x.categoria?.trim() || "Productos";
+    const linea = `- ${x.nombre}: ${x.precio}${x.descripcion ? ` (${x.descripcion})` : ""}`;
+    porCategoria.set(c, [...(porCategoria.get(c) ?? []), linea]);
+  }
+  const partes = [...porCategoria.entries()].map(([c, ls]) => `${c}:\n${ls.join("\n")}`);
+  if (m.agotados.length) partes.push(`Agotado hoy (no lo ofrezcas): ${m.agotados.join(", ")}`);
+  partes.push(
+    m.zonas.length
+      ? `Zonas de delivery:\n${m.zonas.map((z) => `- ${z.nombre}: ${z.costo}`).join("\n")}`
+      : "Delivery: sin costo de reparto configurado."
+  );
+  return partes.join("\n");
 }
