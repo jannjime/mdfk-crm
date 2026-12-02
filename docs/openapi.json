@@ -276,7 +276,7 @@
           "llm": {
             "description": "036 — Con qué piensa un cerebro sin llave propia: `path` es el proxy (`/api/bot/llm`) y `model`, el modelo que eligió el negocio en Ajustes → IA. `null` sin proveedor de IA configurado o con la llave pausada.",
             "oneOf": [
-              { "type": "object", "required": ["path", "model"], "properties": { "path": { "type": "string", "examples": ["/api/bot/llm"] }, "model": { "type": "string", "examples": ["openai/gpt-4o-mini"] } } },
+              { "type": "object", "required": ["path", "model"], "properties": { "path": { "type": "string", "examples": ["/api/bot/llm"] }, "model": { "type": "string", "examples": ["openai/gpt-4o-mini"] }, "provider": { "type": "string", "enum": ["openrouter", "openai_compatible"], "description": "092 — Por dónde piensa. Con `openrouter`, el cerebro puede pedir un modelo multimodal para audios e imágenes." } } },
               { "type": "null" }
             ]
           }

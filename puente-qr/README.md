@@ -21,6 +21,22 @@ agente de WhatsApp) y se la presta al CRM. Spec: `specs/080-whatsapp-qr/spec.md`
    `BRAIN_HEALTH_URL=http://<proyecto>_puente:3001/health`. Implementar.
 7. Ajustes → WhatsApp (QR) → «Mostrar código QR» y escanéalo.
 
+## Audios y fotos (092)
+
+El agente **escucha notas de voz y mira fotos**: antes de contestar, transcribe
+cada audio y describe cada foto (productos, comprobantes de Yape/Plin, textos)
+con un modelo multimodal, por el mismo proxy del CRM y con la llave de
+Ajustes → IA.
+
+- Con **OpenRouter** usa `google/gemini-2.5-flash` (barato y rápido).
+- Con otro proveedor usa el mismo modelo del negocio: si no acepta audio, el
+  agente pide con amabilidad que se lo escriban, como antes.
+- Para elegir otro modelo: variable `MODELO_MULTIMEDIA` en este servicio
+  (por ejemplo `openai/gpt-4o-audio-preview`).
+
+Si algo falla (archivo de más de 8 MB, proveedor caído), el turno sigue sin
+el adjunto: nunca se queda sin responder.
+
 ## Desarrollo
 
 ```bash
