@@ -67,7 +67,8 @@ export type Perfil = {
   };
   kb: string;
   resources?: { label: string; url: string }[];
-  llm: { path: string; model: string } | null;
+  /** 092 — `provider`: con OpenRouter se puede pedir un modelo multimodal. */
+  llm: { path: string; model: string; provider?: "openrouter" | "openai_compatible" } | null;
 };
 
 export type Contexto = {
@@ -157,8 +158,15 @@ export const moverEtapa = (conversationId: string, stage: string) =>
 export const pasarAPersona = (conversationId: string, reason: string) =>
   llamar("/api/bot/handoff", { method: "POST", body: { conversationId, reason } });
 
+/** 092 — Partes de un mensaje multimodal (formato OpenAI / OpenRouter). */
+export type ParteContenido =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } }
+  | { type: "input_audio"; input_audio: { data: string; format: string } };
+
 export type MensajeLlm =
-  | { role: "system" | "user"; content: string }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | ParteContenido[] }
   | { role: "assistant"; content: string | null; tool_calls?: LlamadaHerramienta[] }
   | { role: "tool"; tool_call_id: string; content: string };
 

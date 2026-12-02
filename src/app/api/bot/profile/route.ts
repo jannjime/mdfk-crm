@@ -1,3 +1,4 @@
+import { presetDeBaseUrl } from "@/lib/ai/presets";
 import { asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
@@ -42,7 +43,14 @@ export async function GET(req: Request) {
 
   // 036 — Con qué piensa el cerebro que no trae llave: el proxy del CRM.
   const ia = await resolveAiProvider(organizationId);
-  const llm: BotLlm = ia.ok && ia.provider.model ? { path: "/api/bot/llm", model: ia.provider.model } : null;
+  const llm: BotLlm =
+    ia.ok && ia.provider.model
+      ? {
+          path: "/api/bot/llm",
+          model: ia.provider.model,
+          provider: presetDeBaseUrl(ia.provider.baseUrl) === "openrouter" ? "openrouter" : "openai_compatible",
+        }
+      : null;
 
   return Response.json(serializeBotProfile(profile, kb, llm));
 }

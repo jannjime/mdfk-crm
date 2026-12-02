@@ -21,6 +21,7 @@ import {
 import { permitidosDe, revisarSalida } from "./guardas.ts";
 import { dividirMensajes, pausaEscritura } from "./humanizar.ts";
 import { anotar, recordar, type Recuerdo } from "./memoria.ts";
+import { entenderAdjuntos } from "./multimedia.ts";
 import { armarPrompt } from "./prompt.ts";
 
 /**
@@ -39,6 +40,9 @@ export type Despacho = {
     id: string;
     type: string;
     text: string | null;
+    /** 092 — Para bajar el adjunto por `/api/bot/media/{mediaId}`. */
+    mediaId?: string | null;
+    mimeType?: string | null;
     caption?: string | null;
     fileName?: string;
     location?: { latitude: number; longitude: number; name?: string; address?: string };
@@ -348,8 +352,10 @@ export async function atenderTurno(d: Despacho): Promise<void> {
   for (const m of d.humanAttention?.messages ?? []) {
     if (m.from === "team" && m.text) nuevos.push({ rol: "equipo", texto: m.text, at: ahora });
   }
+  // 092 — Audios y fotos: transcritos y descritos antes de pensar.
+  const entendidos = await entenderAdjuntos(d.messages, p.llm).catch(() => new Map<string, string>());
   for (const m of d.messages) {
-    const t = textoDelMensaje(m);
+    const t = entendidos.get(m.id) ?? textoDelMensaje(m);
     if (t) nuevos.push({ rol: "cliente", texto: t, at: ahora, id: m.id });
   }
   anotar(convId, nuevos);

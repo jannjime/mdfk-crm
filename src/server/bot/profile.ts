@@ -22,7 +22,16 @@ type KbEntry = typeof schema.kbEntry.$inferSelect;
  * eligió el negocio. `null` sin proveedor de IA configurado o con la llave
  * pausada: el cerebro no tiene con qué pensar por el CRM.
  */
-export type BotLlm = { path: string; model: string } | null;
+export type BotLlm = {
+  path: string;
+  model: string;
+  /**
+   * 092 — Por dónde piensa: con `openrouter` el cerebro puede pedir otro
+   * modelo para escuchar audios y ver fotos (uno multimodal) sin otra llave.
+   * Aditivo: un cerebro que no lo conozca lo ignora.
+   */
+  provider?: "openrouter" | "openai_compatible";
+} | null;
 
 export function serializeBotProfile(profile: AgentProfile, kb: KbEntry[], llm: BotLlm = null) {
   return {
