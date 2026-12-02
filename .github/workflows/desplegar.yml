@@ -17,6 +17,8 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  # 093 — Para desplegar a mano desde GitHub (Actions → Desplegar → Run workflow).
+  workflow_dispatch:
 
 permissions: {}
 
@@ -26,14 +28,14 @@ concurrency:
 
 jobs:
   desplegar:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Avisar a Easypanel
+      - name: Avisar a Easypanel (crm)
         env:
           URL: ${{ secrets.EASYPANEL_DEPLOY_URL }}
-          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           if [ -z "$URL" ]; then
             echo "::notice::Sin EASYPANEL_DEPLOY_URL: no se despliega solo. Despliega a mano con «Implementar»."
@@ -48,4 +50,26 @@ jobs:
             sleep $((intento * 10))
           done
           echo "::error::Easypanel no respondió. Revisa que el panel esté en línea o despliega a mano."
+          exit 1
+
+      # 093 — El puente (WhatsApp por QR + el cerebro del agente) es otro
+      # servicio de Easypanel con su propia URL de activación. Sin el secreto,
+      # este paso no hace nada.
+      - name: Avisar a Easypanel (puente)
+        env:
+          URL: ${{ secrets.EASYPANEL_DEPLOY_URL_PUENTE }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          if [ -z "$URL" ]; then
+            echo "::notice::Sin EASYPANEL_DEPLOY_URL_PUENTE: el puente se despliega a mano con «Implementar»."
+            exit 0
+          fi
+          for intento in 1 2 3; do
+            if curl -fsS --max-time 30 -X POST "$URL" -o /dev/null; then
+              echo "::notice::Easypanel recibió el despliegue del puente (${COMMIT:0:7})."
+              exit 0
+            fi
+            sleep $((intento * 10))
+          done
+          echo "::error::Easypanel no respondió para el puente. Despliégalo a mano."
           exit 1
