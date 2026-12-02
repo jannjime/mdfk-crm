@@ -5,7 +5,8 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3001 DATA_DIR=/data
 COPY package.json package-lock.json ./
 # libsignal (de Baileys) se instala desde GitHub: git, y por https (sin llaves ssh).
-RUN apk add --no-cache git \
+# 094 — ffmpeg convierte las notas de voz (OGG/Opus) a MP3 para la IA.
+RUN apk add --no-cache git ffmpeg \
  && git config --global url."https://github.com/".insteadOf ssh://git@github.com/ \
  && git config --global --add url."https://github.com/".insteadOf git@github.com:
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
