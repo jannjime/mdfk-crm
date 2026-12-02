@@ -12,8 +12,51 @@
  * enorme, se demora), devuelve `null` y el agente cae al comportamiento de
  * antes (pide con amabilidad que se lo escriban).
  */
+import { spawn } from "node:child_process";
 import { pensar, type Perfil } from "./crm-bot.ts";
 import { logger } from "../log.ts";
+
+/**
+ * 094 — Las notas de voz de WhatsApp son OGG/Opus, y los proveedores (vía
+ * OpenRouter) aceptan con seguridad solo MP3 o WAV. Se convierten con ffmpeg
+ * (va en la imagen del puente). Sin ffmpeg o si falla, se manda tal cual.
+ */
+export async function aMp3(datos: Buffer, timeoutMs = 20_000): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    let listo = false;
+    const fin = (v: Buffer | null) => {
+      if (!listo) {
+        listo = true;
+        resolve(v);
+      }
+    };
+    let p: ReturnType<typeof spawn>;
+    try {
+      p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", "pipe:1"], {
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    } catch {
+      return fin(null);
+    }
+    const partes: Buffer[] = [];
+    const timer = setTimeout(() => {
+      p.kill("SIGKILL");
+      fin(null);
+    }, timeoutMs);
+    p.on("error", () => {
+      clearTimeout(timer);
+      fin(null); // sin ffmpeg instalado
+    });
+    p.stdout!.on("data", (c: Buffer) => partes.push(c));
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      const out = Buffer.concat(partes);
+      fin(code === 0 && out.length > 0 ? out : null);
+    });
+    p.stdin!.on("error", () => {});
+    p.stdin!.end(datos);
+  });
+}
 
 /** Lo que se procesa. Una nota de voz de WhatsApp de 5 min pesa ~1 MB. */
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
@@ -99,20 +142,47 @@ type Pensar = typeof pensar;
 export async function entenderAdjunto(
   m: MensajeConAdjunto,
   llm: NonNullable<Perfil["llm"]>,
-  deps: { pensarCon?: Pensar; bajarCon?: typeof bajar; env?: NodeJS.ProcessEnv } = {}
+  deps: {
+    pensarCon?: Pensar;
+    bajarCon?: typeof bajar;
+    env?: NodeJS.ProcessEnv;
+    convertir?: (d: Buffer) => Promise<Buffer | null>;
+  } = {}
 ): Promise<string | null> {
-  if (!m.mediaId || (m.type !== "audio" && m.type !== "image")) return null;
+  if (m.type !== "audio" && m.type !== "image") return null;
+  if (!m.mediaId) {
+    logger.warn({ tipo: m.type }, "[cerebro] el adjunto llegó sin mediaId");
+    return null;
+  }
   const pensarCon = deps.pensarCon ?? pensar;
   const bajarCon = deps.bajarCon ?? bajar;
   try {
     const archivo = await bajarCon(m.mediaId);
-    if (!archivo || archivo.datos.length === 0) return null;
+    if (!archivo || archivo.datos.length === 0) {
+      logger.warn({ tipo: m.type }, "[cerebro] no se pudo bajar el adjunto del CRM");
+      return null;
+    }
     const mime = archivo.mime || m.mimeType || "";
     const b64 = archivo.datos.toString("base64");
     const model = modeloMultimedia(llm, deps.env);
 
     if (m.type === "audio") {
-      if (archivo.datos.length > MAX_AUDIO_BYTES) return null;
+      if (archivo.datos.length > MAX_AUDIO_BYTES) {
+        logger.warn({ bytes: archivo.datos.length }, "[cerebro] audio demasiado grande: se pide por texto");
+        return null;
+      }
+      // 094 — A MP3 si hace falta (las notas de voz llegan en OGG/Opus).
+      let datosAudio = archivo.datos;
+      let formato = formatoDeAudio(mime);
+      if (formato !== "mp3" && formato !== "wav") {
+        const mp3 = await (deps.convertir ?? aMp3)(archivo.datos);
+        if (mp3) {
+          datosAudio = mp3;
+          formato = "mp3";
+        } else {
+          logger.warn({ formato }, "[cerebro] no se pudo convertir el audio a mp3; se manda tal cual");
+        }
+      }
       const r = await pensarCon(llm.path, {
         model,
         temperature: 0,
@@ -122,13 +192,17 @@ export async function entenderAdjunto(
             role: "user",
             content: [
               { type: "text", text: PROMPT_AUDIO },
-              { type: "input_audio", input_audio: { data: b64, format: formatoDeAudio(mime) } },
+              { type: "input_audio", input_audio: { data: datosAudio.toString("base64"), format: formato } },
             ],
           },
         ],
       });
       const t = (r.content ?? "").trim().replace(/^«|»$/g, "");
-      if (!t || /^\[inaudible\]$/i.test(t)) return null;
+      if (!t || /^\[inaudible\]$/i.test(t)) {
+        logger.warn({ model }, "[cerebro] el modelo no devolvió transcripción");
+        return null;
+      }
+      logger.info({ model, caracteres: t.length }, "[cerebro] nota de voz transcrita");
       return textoDeAudio(t.slice(0, 3000));
     }
 
@@ -148,6 +222,7 @@ export async function entenderAdjunto(
       ],
     });
     const d = (r.content ?? "").trim();
+    if (d) logger.info({ model }, "[cerebro] foto descrita");
     return d ? textoDeImagen(d.slice(0, 1200), m.caption) : null;
   } catch (err) {
     logger.warn({ err: String(err), tipo: m.type }, "[cerebro] no se pudo entender el adjunto; se pide por texto");
