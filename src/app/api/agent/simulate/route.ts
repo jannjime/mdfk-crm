@@ -3,7 +3,7 @@ import { canConfigure } from "@/lib/auth/roles";
 import * as h from "@/server/http/agent-simulate";
 
 export const dynamic = "force-dynamic";
-// Cada turno espera al cerebro real (hasta ~90 s por línea).
+// Cada turno espera al cerebro real (hasta ~90 s por línea; 240 s si sigue pensando).
 export const maxDuration = 300;
 
 /**
