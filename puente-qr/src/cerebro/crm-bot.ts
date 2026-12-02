@@ -84,6 +84,8 @@ export type Contexto = {
   adOrigen: { headline: string | null; body: string | null } | null;
   /** 086 — Horarios ya ofrecidos a este cliente, vigentes. */
   offeredSlots?: { startUtc: string; label: string }[];
+  /** 098 — Lo último de la conversación (del más viejo al más nuevo). */
+  recentMessages?: { id: string; from: "customer" | "agent" | "team"; type: string; text: string | null; at: string }[];
   /** Solo con la agenda encendida. */
   booking?: {
     timezone: string;

@@ -59,6 +59,24 @@ const RESPALDO = "Déjame confirmarte ese dato con el equipo y te escribo en un 
 const MAX_VUELTAS = 4;
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * 098 — Los mensajes recientes del CRM como memoria. Se saltan los de la
+ * ráfaga actual (entran aparte, ya entendidos) y los vacíos.
+ */
+export function recuerdosDelCrm(
+  recientes: NonNullable<Contexto["recentMessages"]>,
+  deAhora: Set<string>
+): Recuerdo[] {
+  return recientes
+    .filter((m) => !deAhora.has(m.id))
+    .map((m) => {
+      const texto = m.from === "customer" ? textoDelMensaje({ id: m.id, type: m.type, text: m.text }) : (m.text ?? "").trim();
+      const rol: Recuerdo["rol"] = m.from === "customer" ? "cliente" : m.from === "agent" ? "agente" : "equipo";
+      return { rol, texto, at: m.at, id: m.id };
+    })
+    .filter((r) => r.texto);
+}
+
 /** Lo que dijo el cliente, en texto para la memoria y el modelo. */
 export function textoDelMensaje(m: Despacho["messages"][number]): string {
   const t = (m.text ?? "").trim();
@@ -201,7 +219,7 @@ function herramientas(p: Perfil, ctx: Contexto | null): unknown[] {
       function: {
         name: "registrar_pedido",
         description:
-          "Registra el pedido cuando el cliente YA confirmó qué quiere, si es delivery o recojo y (para delivery) la dirección y el distrito. El CRM calcula precios, delivery y total: usa el total que te devuelve.",
+          "Registra el pedido SOLO después de que el cliente respondió que SÍ al resumen que le mostraste (productos, delivery o recojo, dirección y distrito, pago). Nunca lo registres en el mismo mensaje en que haces el resumen. El CRM calcula precios, delivery y total: dale al cliente el número de pedido y el total que te devuelve.",
         parameters: {
           type: "object",
           properties: {
@@ -424,6 +442,13 @@ export async function atenderTurno(d: Despacho): Promise<void> {
   const ctx = await contexto(convId).catch(() => null);
   if (ctx && (!ctx.conversation.aiEnabled || ctx.conversation.handoffAt)) return;
   void escribiendo(convId);
+
+  // 098 — Sin memoria de esta conversación (el puente se reinició, o es una
+  // prueba con historial): se reconstruye con lo último que guardó el CRM.
+  if (recordar(convId).length === 0 && ctx?.recentMessages?.length) {
+    const deAhora = new Set(d.messages.map((m) => m.id));
+    anotar(convId, recuerdosDelCrm(ctx.recentMessages, deAhora));
+  }
 
   // Memoria: lo que el equipo dijo mientras la IA estaba en pausa, y la ráfaga del cliente.
   const ahora = new Date().toISOString();

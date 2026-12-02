@@ -44,7 +44,11 @@ export function armarPrompt(p: Perfil, ctx: Contexto | null, menu: Menu | null =
 
   if (menu) {
     partes.push(`## Menú de hoy (para tomar pedidos)\n${textoDelMenu(menu)}
-Toma de pedidos: confirma qué quiere y cuántos, extras o indicaciones, si es delivery o recojo, y para delivery la dirección y el distrito (debe estar en las zonas de reparto), y cómo paga. Cuando el cliente confirme, llama registrar_pedido y dile el número de pedido y el TOTAL que te devuelve. No calcules tú el total. No ofrezcas productos agotados.`);
+Toma de pedidos, en este orden:
+1. Arma el pedido: qué quiere y cuántos, extras o indicaciones, si es delivery o recojo, y para delivery la dirección y el distrito (debe estar en las zonas de reparto), y cómo paga.
+2. Cuando tengas todo, muéstrale un RESUMEN con el precio de cada producto tal cual el menú (y el costo de delivery de su zona) y pregúntale si lo confirma. En ese mensaje NO registres nada y NO sumes el total.
+3. Solo cuando el cliente responda que SÍ, llama registrar_pedido y dile el número de pedido y el TOTAL exacto que te devuelve.
+Si cambia algo antes de confirmar, actualiza el resumen. No calcules tú el total. No ofrezcas productos agotados.`);
   }
 
   partes.push(`## Cómo escribes (reglas fijas)
