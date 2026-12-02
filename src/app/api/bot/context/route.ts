@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getOffers } from "@/server/agenda/offers";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { getDb, schema } from "@/lib/db";
@@ -104,7 +104,7 @@ export async function GET(req: Request) {
     return apiError(404, "not_found", "Conversación no encontrada");
   }
 
-  const [leadRows, booking, anuncio, ofrecidos] = await Promise.all([
+  const [leadRows, booking, anuncio, ofrecidos, recientes] = await Promise.all([
     db
       .select({ lead: schema.lead, stage: schema.pipelineStage })
       .from(schema.lead)
@@ -129,6 +129,27 @@ export async function GET(req: Request) {
           .then((o) => o.filter((x) => Date.parse(x.startUtc) > Date.now()))
           .catch(() => [])
       : Promise.resolve([]),
+    // 098 — Lo último de la conversación: un cerebro que perdió su memoria
+    // (se reinició, o es una conversación de prueba con historial) la
+    // reconstruye desde aquí.
+    db
+      .select({
+        id: schema.message.id,
+        direction: schema.message.direction,
+        type: schema.message.type,
+        text: schema.message.text,
+        aiGenerated: schema.message.aiGenerated,
+        createdAt: schema.message.createdAt,
+      })
+      .from(schema.message)
+      .where(
+        and(
+          eq(schema.message.organizationId, organizationId),
+          eq(schema.message.conversationId, conversation.id)
+        )
+      )
+      .orderBy(desc(schema.message.createdAt))
+      .limit(20),
   ]);
   const nextStages = leadRows[0]
     ? await siguientesDelLead(organizationId, leadRows[0].lead.stageId)
@@ -185,5 +206,16 @@ export async function GET(req: Request) {
     ...(booking ? { booking } : {}),
     /** 086 — Horarios ofrecidos vigentes, con su startUtc. Aditivo. */
     ...(ofrecidos.length ? { offeredSlots: ofrecidos } : {}),
+    /**
+     * 098 — Los últimos 20 mensajes, del más viejo al más nuevo: `from` es
+     * `customer`, `agent` (la IA) o `team` (una persona). Aditivo.
+     */
+    recentMessages: [...recientes].reverse().map((m) => ({
+      id: m.id,
+      from: m.direction === "in" ? "customer" : m.aiGenerated ? "agent" : "team",
+      type: m.type,
+      text: m.text,
+      at: m.createdAt.toISOString(),
+    })),
   });
 }
