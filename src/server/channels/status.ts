@@ -6,6 +6,7 @@ import { enabledChannels } from "@/server/channels/enabled";
 import { getInstagramCredentialsByOrg } from "@/server/instagram/credentials";
 import { getMessengerCredentialsByOrg } from "@/server/messenger/credentials";
 import { getCredentialsByOrg } from "@/server/whatsapp/credentials";
+import { conexionQr } from "@/server/whatsapp-qr/conexion";
 import { webhookVerifyToken } from "@/server/whatsapp/webhook-url";
 import {
   zernioConnectionsOfOrg,
@@ -38,7 +39,8 @@ import {
 export type ChannelStatus = {
   channel: Channel;
   connected: boolean;
-  source: "meta" | "zernio" | null;
+  /** 101 — `qr`: WhatsApp vinculado escaneando el código, por el puente. */
+  source: "meta" | "zernio" | "qr" | null;
   /** La cuenta, el número o la página, como lo reconoce una persona. */
   account: string | null;
   status: "connected" | "reconnect_required" | null;
@@ -109,12 +111,13 @@ function saludDe(conn: ZernioConnection, lectura: Lectura): ChannelStatus["healt
 
 export async function channelsStatus(organizationId: string): Promise<ChannelStatus[]> {
   const encendidos = enabledChannels();
-  const [ultimos, wa, ig, fb, zernio] = await Promise.all([
+  const [ultimos, wa, ig, fb, zernio, qr] = await Promise.all([
     lastInboundByChannel(organizationId),
     getCredentialsByOrg(organizationId),
     encendidos.has("instagram") ? getInstagramCredentialsByOrg(organizationId) : null,
     encendidos.has("messenger") ? getMessengerCredentialsByOrg(organizationId) : null,
     zernioConnectionsOfOrg(organizationId),
+    encendidos.has("whatsapp_qr") ? conexionQr(organizationId) : null,
   ]);
 
   // Una lectura por llave, no por canal: lo normal es que los tres compartan una.
@@ -135,6 +138,21 @@ export async function channelsStatus(organizationId: string): Promise<ChannelSta
         source: wa ? "meta" : null,
         account: wa?.displayPhoneNumber ?? null,
         status: wa?.status ?? null,
+        health: null,
+      });
+      continue;
+    }
+
+    // 101 — El QR no tiene credenciales: su estado es el último reporte del puente.
+    if (channel === "whatsapp_qr") {
+      const conectado = qr?.status === "conectado";
+      const cuenta = [qr?.profileName, qr?.phone ? `+${qr.phone}` : null].filter(Boolean).join(" · ");
+      filas.push({
+        ...base,
+        connected: conectado,
+        source: conectado ? "qr" : null,
+        account: conectado ? cuenta || null : null,
+        status: conectado ? "connected" : null,
         health: null,
       });
       continue;
