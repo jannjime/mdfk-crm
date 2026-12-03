@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { mostrarEscribiendo } from "@/server/whatsapp/escribiendo";
+import { anotarLatido } from "@/server/brains/latido";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,8 @@ export async function POST(req: Request) {
     .limit(1);
   const conv = convs[0];
   if (!conv) return apiError(404, "not_found", "Conversación no encontrada");
+  // 099 — El cerebro sigue trabajando en este turno (también en pruebas).
+  anotarLatido(conv.id);
   if (conv.isTest) {
     // Sandbox: jamás toca la API real (guardrail del Laboratorio).
     return Response.json({ ok: false, reason: "sandbox" });

@@ -1,5 +1,6 @@
 import type { Contexto, Menu, Perfil } from "./crm-bot.ts";
 import { SEPARADOR } from "./humanizar.ts";
+import { cifrasDeDinero, normalizarCifra } from "./guardas.ts";
 
 /**
  * El system prompt: el envoltorio del kit (cómo escribir por WhatsApp, la
@@ -74,6 +75,21 @@ Di ÚNICAMENTE las cifras de dinero que aparecen tal cual en tus datos. No calcu
 }
 
 /** 097 — El menú como texto: productos con precio, agotados y zonas de reparto. */
+/**
+ * 099 — Los subtotales por línea de un pedido (precio × 2…10) y los de
+ * delivery: cifras que el agente puede decir en el resumen sin que el filtro
+ * de precios las lea como inventadas. El total de verdad lo calcula el CRM.
+ */
+export function subtotalesDelMenu(m: Menu): string {
+  const out: string[] = [];
+  for (const precio of m.productos.map((x) => x.precio)) {
+    const n = Number(cifrasDeDinero(precio)[0] ?? normalizarCifra(precio.replace(/[^\d.,]/g, "")));
+    if (!Number.isFinite(n) || n <= 0) continue;
+    for (let q = 2; q <= 10; q++) out.push((Math.round(n * q * 100) / 100).toFixed(2));
+  }
+  return out.join(" ");
+}
+
 export function textoDelMenu(m: Menu): string {
   const porCategoria = new Map<string, string[]>();
   for (const x of m.productos) {

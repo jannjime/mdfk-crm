@@ -25,7 +25,7 @@ import { permitidosDe, revisarSalida } from "./guardas.ts";
 import { dividirMensajes, pausaEscritura } from "./humanizar.ts";
 import { anotar, recordar, type Recuerdo } from "./memoria.ts";
 import { entenderAdjuntos } from "./multimedia.ts";
-import { armarPrompt, textoDelMenu } from "./prompt.ts";
+import { armarPrompt, subtotalesDelMenu, textoDelMenu } from "./prompt.ts";
 
 /**
  * Un turno: el CRM despacha la ráfaga del cliente, el cerebro piensa con el
@@ -405,6 +405,8 @@ async function pensarRespuesta(
   // nada, esa era su respuesta.
   let escrito = "";
   for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta++) {
+    // 099 — «Sigo pensando»: renueva el «escribiendo…» y le avisa al CRM que el turno sigue vivo.
+    if (vuelta > 0) void escribiendo(conversationId);
     const r = await pensar(llm.path, {
       model: llm.model,
       messages: mensajes,
@@ -421,6 +423,7 @@ async function pensarRespuesta(
   }
   if (escrito) return escrito;
   // Se quedó sin texto tras las herramientas (pasaba en el kit): forzar la respuesta.
+  void escribiendo(conversationId);
   const r = await pensar(llm.path, {
     model: llm.model,
     messages: [...mensajes, { role: "system", content: "Ahora escribe tu mensaje al cliente. Solo el texto." }],
@@ -487,6 +490,8 @@ export async function atenderTurno(d: Despacho): Promise<void> {
         ...(p.resources ?? []).map((r) => r.url),
         // 097 — Los precios del menú y el total que calculó el CRM también son datos del negocio.
         menu ? textoDelMenu(menu) : "",
+        // 099 — En el resumen, «2 Bravazas: S/ 52» es precio × cantidad: también vale.
+        menu ? subtotalesDelMenu(menu) : "",
         ...estado.datosExtra,
       ]
         .filter(Boolean)
@@ -495,6 +500,7 @@ export async function atenderTurno(d: Despacho): Promise<void> {
     let rev = revisarSalida(texto, permitidos);
     if (!rev.ok) {
       logger.warn(`[cerebro] respuesta bloqueada (${rev.motivo}); se reescribe`);
+      void escribiendo(convId);
       texto = await pensarRespuesta(p, ctx, convId, [
         ...mensajes,
         { role: "assistant", content: texto },

@@ -12,6 +12,7 @@ import { computeScore, judgeCase } from "@/server/lab/judge";
 import { PERSONAS, type Persona } from "@/server/lab/personas";
 import { rolDe } from "@/lib/agent-roles";
 import { esperarCalma } from "@/server/lab/cierre-de-turno";
+import { ultimoLatido } from "@/server/brains/latido";
 
 /**
  * Runner del Laboratorio (FR-030/FR-034): corrida en segundo plano DENTRO del
@@ -39,6 +40,11 @@ const SONDEO_MS = 500;
  * silencio como respuesta. Un turno de Nea con el modelo tarda de 3 a 20 s.
  */
 export const SILENCIO_MS = 45_000;
+/**
+ * 099 — Tope duro de un turno que sigue dando latidos («sigo pensando»): un
+ * pedido con varias herramientas puede pasar de 90 s con un modelo lento.
+ */
+export const TURNO_MAXIMO_MS = 240_000;
 
 export class RunConflictError extends Error {}
 
@@ -350,7 +356,8 @@ export async function turnoPorDespacho(
   iniciarWorker();
   programarTanda(notBefore);
 
-  const limite = Date.now() + TURNO_TIMEOUT_MS;
+  const inicio = Date.now();
+  let limite = inicio + TURNO_TIMEOUT_MS;
   let entregadoEn: number | null = null;
   while (Date.now() < limite) {
     await dormir(SONDEO_MS);
@@ -398,8 +405,12 @@ export async function turnoPorDespacho(
     if (despacho?.status === "entregado") {
       entregadoEn ??= Date.now();
       // Lo recibió y no escribe: se le da su tiempo de pensar y, si sigue
-      // callado, ese silencio es su respuesta.
-      if (Date.now() - entregadoEn >= SILENCIO_MS) return null;
+      // callado, ese silencio es su respuesta. 099 — El silencio se cuenta
+      // desde su último «sigo pensando», no desde la entrega.
+      const latido = ultimoLatido(conversationId);
+      const vivoDesde = Math.max(entregadoEn, latido ?? 0);
+      if (Date.now() - vivoDesde >= SILENCIO_MS) return null;
+      limite = Math.min(Math.max(limite, vivoDesde + SILENCIO_MS + SONDEO_MS), inicio + TURNO_MAXIMO_MS);
     }
   }
   return `el cerebro no recibió el despacho en ${TURNO_TIMEOUT_MS / 1000} s`;
