@@ -32,7 +32,7 @@ type Health = { level: Level; message: string };
 type Row = {
   channel: Channel;
   connected: boolean;
-  source: "meta" | "zernio" | null;
+  source: "meta" | "zernio" | "qr" | null;
   account: string | null;
   status: "connected" | "reconnect_required" | null;
   lastInboundAt: string | null;
@@ -156,6 +156,8 @@ export function ChannelsClient() {
 
   const porZernio = rows.filter((r) => r.source === "zernio");
   const webhookMal = porZernio.some((r) => r.health && r.health.webhook.level === "error");
+  // 101 — Con WhatsApp ya conectado por QR, la API oficial es una alternativa, no una falta.
+  const qrConectado = rows.some((r) => r.channel === "whatsapp_qr" && r.connected);
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -186,7 +188,7 @@ export function ChannelsClient() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <ChannelBadge channel={r.channel} className="h-6 w-6" />
                 <span className="text-[14.5px] font-bold">{CHANNEL_LABEL[r.channel]}</span>
-                <Estado row={r} />
+                <Estado row={r} opcional={r.channel === "whatsapp" && qrConectado} />
                 <Link
                   href={SETTINGS_HREF[r.channel]}
                   className="ml-auto text-xs font-semibold text-brand-text underline-offset-2 hover:underline"
@@ -203,7 +205,7 @@ export function ChannelsClient() {
                     {r.channel !== "whatsapp" && (
                       <span className="text-text-2">
                         {" "}
-                        · {r.source === "zernio" ? "por Zernio" : "app propia de Meta"}
+                        · {r.source === "zernio" ? "por Zernio" : r.source === "qr" ? "por código QR" : "app propia de Meta"}
                       </span>
                     )}
                   </dd>
@@ -319,7 +321,8 @@ export function ChannelsClient() {
  * El distintivo dice lo peor que le pasa al canal: «Conectado» en verde encima
  * de una cuenta que Zernio pide reconectar sería la pantalla mintiendo.
  */
-function Estado({ row }: { row: Row }) {
+function Estado({ row, opcional = false }: { row: Row; opcional?: boolean }) {
+  if (!row.connected && opcional) return <Badge variant="secondary">Opcional · API oficial</Badge>;
   if (!row.connected) return <Badge variant="secondary">Sin conectar</Badge>;
   if (row.status === "reconnect_required") {
     return <Badge variant="destructive">Hay que reconectar</Badge>;
