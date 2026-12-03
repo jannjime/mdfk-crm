@@ -2,25 +2,28 @@ name: Desplegar
 
 # 089 — Despliegue automático a Easypanel.
 #
-# Cuando el CI de `main` termina en VERDE, se llama a la URL de activación
-# de implementación del servicio en Easypanel (Implementaciones → «Activación
-# de implementación»). Easypanel construye desde la rama `main`.
+# 100 — Los servicios de Easypanel bajan la imagen ya construida de GHCR
+# (ghcr.io/jannjime/mdfk-crm y mdfk-puente), así que se despliega cuando
+# termina «Imagen» en `main` Y el CI del mismo commit está en verde. Así el
+# VPS no compila nada y nunca baja una imagen vieja ni una que rompe pruebas.
 #
-# La URL va en el secreto del repositorio EASYPANEL_DEPLOY_URL (Settings →
-# Secrets and variables → Actions). Sin el secreto, este flujo no hace nada:
-# se sigue desplegando a mano con «Implementar».
-#
-# Solo `main` y solo con el CI verde: un cambio que rompe las pruebas nunca
-# llega al CRM de los clientes.
+# Cada servicio tiene su URL de «Activación de implementación» en un secreto
+# del repositorio (Settings → Secrets and variables → Actions). Un secreto
+# vacío se salta: ese servicio se despliega a mano con «Implementar».
+#   EASYPANEL_DEPLOY_URL               clínica · crm
+#   EASYPANEL_DEPLOY_URL_PUENTE        clínica · puente
+#   EASYPANEL_DEPLOY_URL_DEMO          demo burger · crm
+#   EASYPANEL_DEPLOY_URL_DEMO_PUENTE   demo burger · puente
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [Imagen, CI]
     types: [completed]
     branches: [main]
   # 093 — Para desplegar a mano desde GitHub (Actions → Desplegar → Run workflow).
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  actions: read
 
 concurrency:
   group: desplegar-easypanel
@@ -30,46 +33,57 @@ jobs:
   desplegar:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Avisar a Easypanel (crm)
+      # Corre al terminar cualquiera de los dos; solo despliega quien termina
+      # segundo, cuando Imagen y CI del mismo commit ya están en verde.
+      - name: ¿Imagen y CI en verde para este commit?
+        id: listo
+        if: github.event_name == 'workflow_run'
         env:
-          URL: ${{ secrets.EASYPANEL_DEPLOY_URL }}
-          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
         run: |
-          if [ -z "$URL" ]; then
-            echo "::notice::Sin EASYPANEL_DEPLOY_URL: no se despliega solo. Despliega a mano con «Implementar»."
-            exit 0
+          estado() {
+            gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=push&per_page=20" \
+              --jq "[.workflow_runs[] | select(.name == \"$1\")][0] | \"\(.status)/\(.conclusion)\""
+          }
+          imagen=$(estado Imagen); ci=$(estado CI)
+          echo "Imagen: $imagen · CI: $ci"
+          if [ "$imagen" = "completed/success" ] && [ "$ci" = "completed/success" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Aún falta uno (o falló): despliega el que termine segundo en verde."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "Desplegando ${COMMIT:0:7} en Easypanel…"
-          for intento in 1 2 3; do
-            if curl -fsS --max-time 30 -X POST "$URL" -o /dev/null; then
-              echo "::notice::Easypanel recibió el despliegue de ${COMMIT:0:7}."
-              exit 0
-            fi
-            sleep $((intento * 10))
-          done
-          echo "::error::Easypanel no respondió. Revisa que el panel esté en línea o despliega a mano."
-          exit 1
 
-      # 093 — El puente (WhatsApp por QR + el cerebro del agente) es otro
-      # servicio de Easypanel con su propia URL de activación. Sin el secreto,
-      # este paso no hace nada.
-      - name: Avisar a Easypanel (puente)
+      - name: Avisar a Easypanel
+        if: github.event_name == 'workflow_dispatch' || steps.listo.outputs.ok == 'true'
         env:
-          URL: ${{ secrets.EASYPANEL_DEPLOY_URL_PUENTE }}
+          CRM: ${{ secrets.EASYPANEL_DEPLOY_URL }}
+          PUENTE: ${{ secrets.EASYPANEL_DEPLOY_URL_PUENTE }}
+          DEMO: ${{ secrets.EASYPANEL_DEPLOY_URL_DEMO }}
+          DEMO_PUENTE: ${{ secrets.EASYPANEL_DEPLOY_URL_DEMO_PUENTE }}
           COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
-          if [ -z "$URL" ]; then
-            echo "::notice::Sin EASYPANEL_DEPLOY_URL_PUENTE: el puente se despliega a mano con «Implementar»."
-            exit 0
-          fi
-          for intento in 1 2 3; do
-            if curl -fsS --max-time 30 -X POST "$URL" -o /dev/null; then
-              echo "::notice::Easypanel recibió el despliegue del puente (${COMMIT:0:7})."
-              exit 0
+          fallas=0
+          for nombre in CRM PUENTE DEMO DEMO_PUENTE; do
+            url="${!nombre}"
+            if [ -z "$url" ]; then
+              echo "::notice::$nombre sin URL de activación: se despliega a mano con «Implementar»."
+              continue
             fi
-            sleep $((intento * 10))
+            hecho=false
+            for intento in 1 2 3; do
+              if curl -fsS --max-time 30 -X POST "$url" -o /dev/null; then hecho=true; break; fi
+              sleep $((intento * 10))
+            done
+            if $hecho; then
+              echo "::notice::Easypanel recibió el despliegue de $nombre (${COMMIT:0:7})."
+            else
+              echo "::error::Easypanel no respondió para $nombre. Despliégalo a mano."
+              fallas=1
+            fi
           done
-          echo "::error::Easypanel no respondió para el puente. Despliégalo a mano."
-          exit 1
+          exit $fallas
