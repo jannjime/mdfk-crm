@@ -63,3 +63,26 @@ export async function eliminarMiembro(
     return { cuentaBorrada: false };
   });
 }
+
+/**
+ * 102 — Subir a alguien a administrador (el dueño del negocio: configura y
+ * crea cuentas, pero no elimina) o bajarlo a miembro. Solo el propietario, y
+ * nunca sobre el propietario ni sobre sí mismo.
+ */
+export async function cambiarRol(
+  organizationId: string,
+  actorUserId: string,
+  memberId: string,
+  role: "admin" | "member"
+): Promise<void> {
+  const db = getDb();
+  const [m] = await db
+    .select()
+    .from(schema.member)
+    .where(and(scoped(schema.member.organizationId, organizationId), eq(schema.member.id, memberId)))
+    .limit(1);
+  if (!m) throw new TeamError(404, "not_found", "Ese miembro ya no está en el equipo");
+  if (m.role === "owner") throw new TeamError(409, "es_propietario", "El rol del propietario no se cambia");
+  if (m.userId === actorUserId) throw new TeamError(409, "eres_tu", "No puedes cambiar tu propio rol");
+  await db.update(schema.member).set({ role }).where(eq(schema.member.id, m.id));
+}

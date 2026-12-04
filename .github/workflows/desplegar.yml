@@ -14,6 +14,9 @@ name: Desplegar
 #   EASYPANEL_DEPLOY_URL_PUENTE        clínica · puente
 #   EASYPANEL_DEPLOY_URL_DEMO          demo burger · crm
 #   EASYPANEL_DEPLOY_URL_DEMO_PUENTE   demo burger · puente
+#   EASYPANEL_DEPLOY_URLS              102 · los CRM VENTA de cada cliente:
+#                                      una URL por línea (crm y puente de cada
+#                                      proyecto). Sumar un cliente = sumar líneas.
 on:
   workflow_run:
     workflows: [Imagen, CI]
@@ -65,15 +68,12 @@ jobs:
           PUENTE: ${{ secrets.EASYPANEL_DEPLOY_URL_PUENTE }}
           DEMO: ${{ secrets.EASYPANEL_DEPLOY_URL_DEMO }}
           DEMO_PUENTE: ${{ secrets.EASYPANEL_DEPLOY_URL_DEMO_PUENTE }}
+          CLIENTES: ${{ secrets.EASYPANEL_DEPLOY_URLS }}
           COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           fallas=0
-          for nombre in CRM PUENTE DEMO DEMO_PUENTE; do
-            url="${!nombre}"
-            if [ -z "$url" ]; then
-              echo "::notice::$nombre sin URL de activación: se despliega a mano con «Implementar»."
-              continue
-            fi
+          avisar() {
+            local nombre="$1" url="$2"
             hecho=false
             for intento in 1 2 3; do
               if curl -fsS --max-time 30 -X POST "$url" -o /dev/null; then hecho=true; break; fi
@@ -85,5 +85,21 @@ jobs:
               echo "::error::Easypanel no respondió para $nombre. Despliégalo a mano."
               fallas=1
             fi
+          }
+          for nombre in CRM PUENTE DEMO DEMO_PUENTE; do
+            url="${!nombre}"
+            if [ -z "$url" ]; then
+              echo "::notice::$nombre sin URL de activación: se despliega a mano con «Implementar»."
+              continue
+            fi
+            avisar "$nombre" "$url"
           done
+          # 102 — Un CRM VENTA por cliente: cada línea es una URL de activación.
+          n=0
+          while IFS= read -r url; do
+            url="$(echo "$url" | tr -d '[:space:]')"
+            [ -z "$url" ] && continue
+            n=$((n + 1))
+            avisar "CLIENTE_$n" "$url"
+          done <<< "$CLIENTES"
           exit $fallas

@@ -17,10 +17,24 @@ type Member = {
   createdAt: string;
   /** 087 — El servidor decide si esta persona se puede quitar. */
   canRemove?: boolean;
+  /** 102 — Solo el propietario sube o baja a alguien de administrador. */
+  canChangeRole?: boolean;
+};
+
+type Rol = "admin" | "member";
+
+/** 102 — Cómo se llama cada rol en la pantalla. */
+export const ETIQUETA_ROL: Record<string, string> = {
+  owner: "Propietario",
+  admin: "Administrador",
+  member: "Miembro",
 };
 
 export function TeamClient() {
   const [members, setMembers] = useState<Member[]>([]);
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
+  const [role, setRole] = useState<Rol>("member");
+  const [changing, setChanging] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
@@ -34,8 +48,9 @@ export function TeamClient() {
   const refetch = useCallback(async () => {
     const res = await fetch("/api/settings/team").catch(() => null);
     if (!res?.ok) return;
-    const data = (await res.json()) as { members: Member[] };
+    const data = (await res.json()) as { members: Member[]; viewerRole?: string };
     setMembers(data.members);
+    setViewerRole(data.viewerRole ?? null);
   }, []);
 
   useEffect(() => {
@@ -59,7 +74,7 @@ export function TeamClient() {
     const res = await fetch("/api/settings/team", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, email, password: tempPassword }),
+      body: JSON.stringify({ name, email, password: tempPassword, role: esPropietario ? role : "member" }),
     }).catch(() => null);
     setSaving(false);
     if (!res?.ok) {
@@ -73,8 +88,30 @@ export function TeamClient() {
     setName("");
     setEmail("");
     setTempPassword("");
+    setRole("member");
     void refetch();
   }
+
+  async function changeRole(m: Member, nuevo: Rol) {
+    setChanging(m.id);
+    setRemoveError(null);
+    setRemoved(null);
+    const res = await fetch(`/api/settings/team/${encodeURIComponent(m.id)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role: nuevo }),
+    }).catch(() => null);
+    setChanging(null);
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+      setRemoveError(data?.error?.message ?? "No se pudo cambiar el rol");
+    } else {
+      setRemoved(`${m.name} ahora es ${ETIQUETA_ROL[nuevo]?.toLowerCase()}.`);
+    }
+    void refetch();
+  }
+
+  const esPropietario = viewerRole === "owner";
 
   async function remove(m: Member) {
     const ok = window.confirm(
@@ -145,6 +182,26 @@ export function TeamClient() {
               </Button>
             </div>
           </div>
+          {esPropietario ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="team-role">Rol</Label>
+              <select
+                id="team-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value as Rol)}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="member">Miembro — atiende la Bandeja</option>
+                <option value="admin">Administrador — el dueño del negocio: configura y crea cuentas (no elimina)</option>
+              </select>
+            </div>
+          ) : (
+            viewerRole && (
+              <p className="text-xs text-muted-foreground">
+                Las cuentas que crees serán de Miembro. Para eliminar una cuenta, pídeselo al propietario del CRM.
+              </p>
+            )
+          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
           {created && (
             <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm">
@@ -184,8 +241,19 @@ export function TeamClient() {
               <p className="text-xs text-muted-foreground">{m.email}</p>
             </div>
             <Badge variant={m.role === "owner" ? "default" : "secondary"}>
-              {m.role === "owner" ? "Propietario" : "Miembro"}
+              {ETIQUETA_ROL[m.role] ?? m.role}
             </Badge>
+            {m.canChangeRole && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={changing !== null}
+                onClick={() => void changeRole(m, m.role === "admin" ? "member" : "admin")}
+                className="text-muted-foreground"
+              >
+                {changing === m.id ? "Cambiando…" : m.role === "admin" ? "Pasar a miembro" : "Hacer administrador"}
+              </Button>
+            )}
             {m.canRemove && (
               <Button
                 variant="ghost"
