@@ -8,6 +8,12 @@ import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
 import { iniciarRecordatorios } from "@/server/agenda/recordatorios";
 import { cargarNegocioAlArrancar } from "@/server/negocio";
+import { iniciarDemo } from "@/server/demo";
+
+/** 102 — Modo demo (CRM VENTA): el usuario compartido y la limpieza diaria. */
+export async function startDemo(): Promise<void> {
+  await iniciarDemo();
+}
 
 /** 090 — La agenda elegida en «Tipo de negocio», antes de atender nada. */
 export async function loadNegocio(): Promise<void> {

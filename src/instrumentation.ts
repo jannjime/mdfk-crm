@@ -13,6 +13,7 @@ export async function register(): Promise<void> {
       resumeWebhooks,
       resumeRecordatorios,
       loadNegocio,
+      startDemo,
     } = await import("./instrumentation-node");
     await loadNegocio();
     await checkMediaDir();
@@ -21,5 +22,6 @@ export async function register(): Promise<void> {
     resumeDispatch();
     resumeWebhooks();
     resumeRecordatorios();
+    await startDemo();
   }
 }

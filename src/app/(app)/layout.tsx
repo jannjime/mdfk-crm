@@ -13,6 +13,8 @@ import { enabledChannels } from "@/server/channels/enabled";
 import { navKicker } from "@/lib/channels";
 import { avisoIaDe } from "@/server/ai/aviso";
 import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
+import { DemoBanner } from "@/components/demo/demo-banner";
+import { configDemo } from "@/server/demo";
 import { avisoEsperandoDeCookie, ESPERANDO_COOKIE } from "@/lib/esperando";
 
 export default async function AppLayout({
@@ -33,6 +35,8 @@ export default async function AppLayout({
   // como la apariencia; sin ella, lo de siempre: cintillo y aviso con sonido.
   const avisoEsperando = avisoEsperandoDeCookie((await cookies()).get(ESPERANDO_COOKIE)?.value);
 
+  const demo = configDemo();
+
   return (
     <AppShell
       branding={branding}
@@ -49,7 +53,13 @@ export default async function AppLayout({
       agenda={agendaEnabled()}
       pedidos={pedidosEnabled()}
       kicker={navKicker([...enabledChannels()])}
-      aviso={<AvisoIaBanner aviso={aviso} />}
+      aviso={
+        <>
+          {/* 102 — Modo demo: el aviso y el botón para dejarla limpia. */}
+          {demo && <DemoBanner hora={demo.hora} puedeLimpiar={session.role === "owner"} />}
+          <AvisoIaBanner aviso={aviso} />
+        </>
+      }
       esperando={{ userId: session.userId, ...avisoEsperando }}
     >
       {/* 073 — La sesión la renueva el navegador: ver `leerSesion`. */}

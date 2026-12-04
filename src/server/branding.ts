@@ -42,14 +42,21 @@ export async function getBrandingContext(
         .select({ id: schema.organization.id, metadata: schema.organization.metadata })
         .from(schema.organization)
         .limit(1);
-  if (!rows[0]) return { organizationId: null, branding: DEFAULT_BRANDING };
+  // 102 — `BRAND_NAME` bautiza la instancia (p. ej. «CRM VENTA») hasta que el
+  // negocio guarde su propio nombre en Configuración → Marca.
+  const base = { ...DEFAULT_BRANDING, name: nombreDeLaInstancia() };
+  if (!rows[0]) return { organizationId: null, branding: base };
   const meta = parseMetadata(rows[0].metadata);
+  const guardada = (meta.branding as Partial<Branding> | undefined) ?? null;
   return {
     organizationId: rows[0].id,
-    branding: normalizeBranding(
-      (meta.branding as Partial<Branding> | undefined) ?? null
-    ),
+    branding: normalizeBranding({ ...base, ...(guardada ?? {}) }),
   };
+}
+
+/** El nombre por defecto de la instancia: `BRAND_NAME` o el de siempre. */
+export function nombreDeLaInstancia(env: Record<string, string | undefined> = process.env): string {
+  return env.BRAND_NAME?.trim().slice(0, 30) || DEFAULT_BRANDING.name;
 }
 
 export async function getBranding(

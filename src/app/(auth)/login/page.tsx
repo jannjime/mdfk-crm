@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "@/lib/auth/client";
@@ -17,11 +17,20 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function onSubmit(e: React.FormEvent) {
+  // 102 — Modo demo: el usuario compartido se enseña y entra con un clic.
+  const [demo, setDemo] = useState<{ email: string; password: string; limpiezaHora: number } | null>(null);
+  useEffect(() => {
+    fetch("/api/demo")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setDemo(d))
+      .catch(() => setDemo(null));
+  }, []);
+
+  async function onSubmit(e: React.FormEvent, cred = { email, password }) {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const { error: err } = await signIn.email({ email, password });
+    const { error: err } = await signIn.email(cred);
     setLoading(false);
     if (err) {
       setError(
@@ -77,12 +86,36 @@ export default function LoginPage() {
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Entrando…" : "Entrar"}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            ¿Primera vez aquí?{" "}
-            <Link href="/register" className="text-primary hover:underline">
-              Crear la cuenta inicial
-            </Link>
-          </p>
+          {demo ? (
+            <div data-testid="demo-acceso" className="space-y-2 rounded-xl border border-brand/30 bg-brand/5 p-3 text-sm">
+              <p className="font-semibold">¿Quieres probarlo? Entra a la demo</p>
+              <p className="text-muted-foreground">
+                Correo: <span className="font-mono text-foreground">{demo.email}</span>
+                <br />
+                Contraseña: <span className="font-mono text-foreground">{demo.password}</span>
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={loading}
+                onClick={(e) => {
+                  setEmail(demo.email);
+                  setPassword(demo.password);
+                  void onSubmit(e, { email: demo.email, password: demo.password });
+                }}
+              >
+                Entrar a la demo
+              </Button>
+            </div>
+          ) : (
+            <p className="text-center text-sm text-muted-foreground">
+              ¿Primera vez aquí?{" "}
+              <Link href="/register" className="text-primary hover:underline">
+                Crear la cuenta inicial
+              </Link>
+            </p>
+          )}
         </form>
       </CardContent>
     </Card>
