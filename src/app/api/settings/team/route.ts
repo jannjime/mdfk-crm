@@ -32,7 +32,12 @@ export const GET = withAuth(async (session) => {
       // 087 — Solo el propietario quita gente, y nunca al dueño ni a sí mismo.
       canRemove:
         session.role === "owner" && m.role !== "owner" && m.userId !== session.userId,
+      // 102 — Solo el propietario sube a alguien a administrador o lo baja.
+      canChangeRole:
+        session.role === "owner" && m.role !== "owner" && m.userId !== session.userId,
     })),
+    // 102 — Qué puede hacer quien mira: el propietario elige el rol al crear.
+    viewerRole: session.role,
   });
 });
 
@@ -40,15 +45,24 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().email(),
   password: z.string().min(8).max(128),
+  /** 102 — `admin`: el dueño del negocio (configura y crea cuentas, no elimina). */
+  role: z.enum(["admin", "member"]).default("member"),
 });
 
-/** Alta de cuenta de equipo (owner only): email + contraseña temporal (FR-061). */
+/**
+ * Alta de cuenta de equipo: email + contraseña temporal (FR-061).
+ * 102 — La crean el propietario y los administradores; solo el propietario
+ * puede dar el rol de administrador. Eliminar sigue siendo solo del propietario.
+ */
 export const POST = withAuth(async (session, req: Request) => {
-  if (session.role !== "owner") {
-    return apiError(403, "forbidden", "Solo el propietario puede crear cuentas");
+  if (session.role !== "owner" && session.role !== "admin") {
+    return apiError(403, "forbidden", "Solo el propietario o un administrador pueden crear cuentas");
   }
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
+  if (body.data.role === "admin" && session.role !== "owner") {
+    return apiError(403, "forbidden", "Solo el propietario puede crear administradores");
+  }
 
   const auth = getAuth();
   let newUserId: string;
@@ -79,7 +93,7 @@ export const POST = withAuth(async (session, req: Request) => {
       id: newId("member"),
       organizationId: session.organizationId,
       userId: newUserId,
-      role: "member",
+      role: body.data.role,
     })
     .onConflictDoNothing();
 
