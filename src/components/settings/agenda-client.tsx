@@ -54,7 +54,7 @@ const DEFAULT_INTERVAL: Interval = { start: "09:00", end: "18:00" };
 
 export function AgendaClient() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [slots, setSlots] = useState<{ label: string }[] | null>(null);
+  const [slots, setSlots] = useState<Hueco[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -70,8 +70,8 @@ export function AgendaClient() {
         setSettings(data.settings);
       }
       if (avail?.ok) {
-        const data = (await avail.json()) as { slots: { label: string }[] };
-        setSlots(data.slots.slice(0, 5));
+        const data = (await avail.json()) as { slots: Hueco[] };
+        setSlots(data.slots);
       } else {
         setSlots([]);
       }
@@ -81,8 +81,8 @@ export function AgendaClient() {
   async function refreshPreview() {
     const res = await fetch("/api/calendar/availability").catch(() => null);
     if (!res?.ok) return setSlots([]);
-    const data = (await res.json()) as { slots: { label: string }[] };
-    setSlots(data.slots.slice(0, 5));
+    const data = (await res.json()) as { slots: Hueco[] };
+    setSlots(data.slots);
   }
 
   function patch(next: Partial<Settings>) {
@@ -387,7 +387,9 @@ export function AgendaClient() {
         <CardHeader>
           <CardTitle>Próximos huecos</CardTitle>
           <CardDescription>
-            Lo que se le ofrecería a un cliente ahora mismo.
+            Las horas libres de los días que se pueden agendar, ya sin lo
+            ocupado ni lo que queda dentro del aviso mínimo. El agente le
+            ofrece al cliente 2 o 3, repartidas entre estos días.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -399,9 +401,18 @@ export function AgendaClient() {
             </p>
           )}
           {slots && slots.length > 0 && (
-            <ul className="space-y-1 text-sm">
-              {slots.map((s, i) => (
-                <li key={i}>{s.label}</li>
+            <ul className="space-y-2.5 text-sm" data-testid="huecos-por-dia">
+              {porDia(slots).map((d) => (
+                <li key={d.dayIso} className="space-y-1">
+                  <p className="font-semibold first-letter:uppercase">{d.dayLabel}</p>
+                  <span className="flex flex-wrap gap-1.5">
+                    {d.times.map((t) => (
+                      <span key={t} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">
+                        {t}
+                      </span>
+                    ))}
+                  </span>
+                </li>
               ))}
             </ul>
           )}
@@ -409,4 +420,19 @@ export function AgendaClient() {
       </Card>
     </div>
   );
+}
+
+/** 104 — Un hueco libre, como lo da `/api/calendar/availability`. */
+type Hueco = { label: string; dayIso?: string; dayLabel?: string; time?: string };
+
+/** 104 — Los huecos agrupados por día, en orden. */
+export function porDia(slots: Hueco[]): { dayIso: string; dayLabel: string; times: string[] }[] {
+  const dias = new Map<string, { dayIso: string; dayLabel: string; times: string[] }>();
+  for (const s of slots) {
+    const key = s.dayIso ?? s.label;
+    const d = dias.get(key) ?? { dayIso: key, dayLabel: s.dayLabel ?? s.label, times: [] };
+    d.times.push(s.time ?? s.label);
+    dias.set(key, d);
+  }
+  return [...dias.values()];
 }
