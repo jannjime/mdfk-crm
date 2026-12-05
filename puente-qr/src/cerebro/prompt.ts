@@ -7,7 +7,42 @@ import { cifrasDeDinero, normalizarCifra } from "./guardas.ts";
  * regla estricta de precios, usar herramientas sin quedarse callado) + lo
  * que el negocio guardó en el CRM (la entrevista o lo que editó a mano).
  */
-export function armarPrompt(p: Perfil, ctx: Contexto | null, menu: Menu | null = null): string {
+/**
+ * 103 — El agente no sabía qué día es hoy: «mañana» o «el sábado» los
+ * adivinaba. Se le da la fecha y la hora del negocio y los próximos 7 días con
+ * su fecha exacta (AAAA-MM-DD), para que no tenga que calcularla.
+ */
+export function bloqueDeFecha(zona: string, ahora = new Date()): string {
+  const tz = (() => {
+    try {
+      new Intl.DateTimeFormat("es-PE", { timeZone: zona });
+      return zona;
+    } catch {
+      return "America/Lima";
+    }
+  })();
+  const largo = new Intl.DateTimeFormat("es-PE", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const hora = new Intl.DateTimeFormat("es-PE", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+  const dias: string[] = [];
+  for (let i = 0; i <= 7; i++) {
+    const d = new Date(ahora.getTime() + i * 86_400_000);
+    const nombre = i === 0 ? "hoy" : i === 1 ? "mañana" : "";
+    dias.push(`- ${largo.format(d)} = ${iso.format(d)}${nombre ? ` (${nombre})` : ""}`);
+  }
+  return `## Fecha y hora de ahora
+Hoy es ${largo.format(ahora)}, son las ${hora.format(ahora)} (hora del negocio, ${tz}).
+Próximos días, con la fecha que usas en las herramientas:
+${dias.join("\n")}
+Cuando el cliente diga «mañana», «el sábado» o una fecha, usa esta lista; nunca calcules la fecha de memoria. Si se confunde de día (dice «mañana sábado» y mañana es domingo), acláraselo con amabilidad y ofrécele el día correcto.`;
+}
+
+export function armarPrompt(
+  p: Perfil,
+  ctx: Contexto | null,
+  menu: Menu | null = null,
+  ahora: Date = new Date()
+): string {
   const pr = p.profile;
   const partes: string[] = [];
   partes.push(
@@ -18,6 +53,7 @@ export function armarPrompt(p: Perfil, ctx: Contexto | null, menu: Menu | null =
   if (pr.instructions) partes.push(`## Cómo atiendes\n${pr.instructions}`);
   if (pr.escalationRules) partes.push(`## Cuándo pasar a una persona\n${pr.escalationRules}`);
   if (p.kb?.trim()) partes.push(`## Lo que sabes del negocio (tu única fuente de datos)\n${p.kb.trim()}`);
+  partes.push(bloqueDeFecha(ctx?.booking?.timezone ?? process.env.TZ_NEGOCIO ?? "America/Lima", ahora));
   if (p.resources?.length) {
     partes.push(`## Enlaces que puedes enviar\n${p.resources.map((r) => `- ${r.label}: ${r.url}`).join("\n")}`);
   }
@@ -67,7 +103,7 @@ Di ÚNICAMENTE las cifras de dinero que aparecen tal cual en tus datos. No calcu
 - Usar una herramienta NO es responder: cada vez que la uses, escribe TAMBIÉN tu mensaje al cliente en ese mismo turno.
 - guardar_datos_cliente: en cuanto sepas algo útil (nombre, qué busca, distrito, fecha, presupuesto…). Nunca inventes datos.
 - mover_etapa: cuando el cliente avanza en el embudo (por ejemplo, ya calificado o listo para cerrar).
-- Citas: si el cliente quiere agendar, llama ver_horarios y ofrécele 2 o 3 horarios tal cual vienen. Cuando elija uno, agendar_cita con su startUtc y confírmale el día y la hora. Nunca inventes horarios ni digas que reservaste sin haber llamado a agendar_cita. Para cambiar una cita, mover_cita. Si el cliente necesita un horario que no aparece en ver_horarios (fuera de horario, muy pronto o un día cerrado), no lo prometas: dile que lo consultas con el equipo y usa pasar_a_persona, porque el equipo sí puede hacer excepciones.
+- Citas: si el cliente quiere agendar, llama ver_horarios (si nombró un día, con su fecha de la lista «Próximos días») y ofrécele 2 o 3 horarios tal cual vienen. Cuando elija uno, agendar_cita con su startUtc y confírmale el día y la hora. Nunca inventes horarios ni digas que reservaste sin haber llamado a agendar_cita. Para cambiar una cita, mover_cita. Si el cliente necesita un horario que no aparece en ver_horarios (fuera de horario, muy pronto o un día cerrado), no lo prometas: dile que lo consultas con el equipo y usa pasar_a_persona, porque el equipo sí puede hacer excepciones.
 - Respuesta a un recordatorio: si el cliente contesta SÍ, ok, confirmo o algo así a un recordatorio de su cita, agradécele y confírmale el día y la hora en una frase, sin llamar herramientas. Si contesta NO o que no puede, pregúntale si quiere cambiarla: llama ver_horarios, ofrécele 2 o 3 horarios y, cuando elija, mover_cita. Si no quiere otra fecha, usa pasar_a_persona para que el equipo la cancele.
 - registrar_pregunta: si el cliente pregunta algo del negocio que NO está en tus datos y parece importante o básico (horarios especiales, si aceptan un seguro, para qué sirve algo, contraindicaciones…), NO lo inventes: llama registrar_pregunta con la pregunta corta y general, dile que lo consultas con el equipo y que le escribes por aquí, y sigue atendiendo lo demás. No la uses para saludos, temas fuera del negocio ni cosas que ya respondiste.
 - pasar_a_persona: si pide hablar con alguien, hay un reclamo, un tema delicado o lo que dicen tus reglas de escalado. Despídete con naturalidad ANTES («te paso con el equipo, en un ratito te escriben»).`);
