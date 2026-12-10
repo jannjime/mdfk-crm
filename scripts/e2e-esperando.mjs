@@ -21,7 +21,7 @@
  *   8. Con el agente apagado, una conversación con la IA activa no espera.
  *   9. En el navegador: el cintillo sale en cualquier pantalla y su número
  *      coincide con la pestaña y con la API; el aviso sale pasados 15 min y
- *      no se repite al recargar; «Ocultar» lleva al ajuste de cada persona.
+ *      no se repite al recargar; «Ocultar» lo esconde hasta que espere alguien nuevo.
  *
  * Uso (configuración estándar de la 036, ver `scripts/lib/cerebro-falso.mjs`,
  * con `API_V1=on`):
@@ -497,12 +497,27 @@ async function navegador() {
     if (CAPTURAS) await page.screenshot({ path: join(CAPTURAS, "celular-esperando.png") });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // «Ocultar» lleva al ajuste, y el ajuste quita el cintillo al momento.
+    // 105 — «Ocultar» esconde el cintillo aquí mismo, sigue oculto al
+    // recargar y vuelve cuando empieza a esperar alguien nuevo.
+    const urlAntes = page.url();
     await page.locator("[data-esperando-ocultar]").click();
-    await page.waitForURL(/\/settings\/appearance/);
+    await sleep(500);
+    ok("«Ocultar» esconde el cintillo sin cambiar de pantalla", (await page.locator("[data-esperando-cintillo]").count()) === 0 && page.url() === urlAntes, page.url());
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await sleep(2500);
+    ok("y sigue oculto al recargar", (await page.locator("[data-esperando-cintillo]").count()) === 0);
+    // Una espera nueva (otra hora de inicio = otra espera) lo trae de vuelta.
+    const otra = (await esperando())[0];
+    if (otra) await envejecer(otra.id, 3);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator("[data-esperando-cintillo]").waitFor({ timeout: 20000 }).catch(() => {});
+    ok("vuelve cuando empieza a esperar alguien nuevo", (await page.locator("[data-esperando-cintillo]").count()) === 1);
+
+    // El ajuste de cada persona sigue en Apariencia y quita el cintillo al momento.
+    await page.goto(`${BASE}/settings/appearance`);
     const ajuste = page.locator("[data-ajuste-esperando]");
     await ajuste.waitFor();
-    ok("«Ocultar» lleva a Ajustes → Apariencia → Clientes esperando", (await ajuste.innerText()).includes("Clientes esperando"), page.url());
+    ok("el ajuste sigue en Ajustes → Apariencia → Clientes esperando", (await ajuste.innerText()).includes("Clientes esperando"), page.url());
     await ajuste.locator('[data-modo="solo_aviso"]').click();
     await sleep(800);
     ok("con «Solo el aviso» el cintillo se va sin recargar", (await page.locator("[data-esperando-cintillo]").count()) === 0);
