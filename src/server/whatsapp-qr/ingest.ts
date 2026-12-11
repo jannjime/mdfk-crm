@@ -207,6 +207,11 @@ export async function processQrPayload(payload: unknown): Promise<void> {
       text: m.adjunto ? null : m.text,
       timestamp: m.timestamp,
       media: mediaDelPuente(m),
+      // 106 — Lo que llega atrasado (el puente estuvo desconectado y WhatsApp
+      // lo entrega al volver) se guarda en la Bandeja sin despertar al agente:
+      // quizá ya se contestó desde el celular, y una respuesta tardía a algo
+      // viejo confunde más que ayuda. Lo atiende una persona.
+      despertar: !esAtrasadoQr(m.timestamp),
     });
     return;
   }
@@ -300,4 +305,12 @@ async function contactoDelEco(organizationId: string, m: MensajeQr) {
     )
     .limit(1);
   return rows[0] ?? null;
+}
+
+/** 106 — Cuánto atraso aguanta un mensaje por QR para que el agente lo conteste solo. */
+export const ATRASO_MAXIMO_QR_MS = 30 * 60 * 1000;
+
+export function esAtrasadoQr(timestamp: string, ahoraMs = Date.now()): boolean {
+  const ts = Number(timestamp) * 1000;
+  return Number.isFinite(ts) && ts > 0 && ahoraMs - ts > ATRASO_MAXIMO_QR_MS;
 }
