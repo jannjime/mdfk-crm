@@ -7,13 +7,15 @@ import { Bell, BellOff, Hourglass, X } from "lucide-react";
 import {
   claveDeEspera,
   guardarAvisadas,
+  guardarOcultas,
+  hayEsperaSinOcultar,
   leerAvisadas,
+  leerOcultas,
   nivelDeEspera,
   nuevasParaAvisar,
   pedirVerEsperando,
   textoAviso,
   textoCintillo,
-  URL_AJUSTE_ESPERANDO,
   URL_ESPERANDO,
   type AvisoEsperandoDto,
   type Espera,
@@ -52,7 +54,9 @@ function urlParaAtender(esperas: readonly Espera[]): string {
  *   (en este navegador). Varias a la vez salen en UN aviso con un solo
  *   sonido. El sonido es de cada persona y se apaga desde aquí.
  * - Cada persona elige en Ajustes → Apariencia si ve los dos (lo de siempre),
- *   solo el aviso o nada; «Ocultar» en el cintillo lleva a ese ajuste.
+ *   solo el aviso o nada.
+ * - 105 — «Ocultar» esconde el cintillo para quienes esperan ahora; vuelve
+ *   cuando empieza a esperar alguien nuevo.
  */
 export function AvisoEsperando({
   userId,
@@ -74,6 +78,14 @@ export function AvisoEsperando({
     if (a.modo === "nada") setAviso(null);
   });
   const avisadas = useRef<Map<string, number> | null>(null);
+  const [ocultas, setOcultas] = useState<Set<string>>(() => new Set());
+  useEffect(() => setOcultas(leerOcultas(userId)), [userId]);
+  function ocultar() {
+    if (!esperas) return;
+    const ahora = new Set(esperas.map(claveDeEspera));
+    setOcultas(ahora);
+    guardarOcultas(userId, ahora);
+  }
 
   // Las esperas nuevas que cruzan los 15 min: se anotan ANTES de avisar, así
   // un refresco de la lista a mitad no repite el aviso.
@@ -128,7 +140,7 @@ export function AvisoEsperando({
 
   return (
     <>
-      {modo === "todo" && (
+      {modo === "todo" && hayEsperaSinOcultar(esperas, ocultas) && (
         <div
           role="status"
           data-esperando-cintillo
@@ -151,8 +163,8 @@ export function AvisoEsperando({
           {botonSonido}
           <button
             type="button"
-            onClick={() => router.push(URL_AJUSTE_ESPERANDO)}
-            title="Elegir qué ves de este aviso (solo para ti)"
+            onClick={ocultar}
+            title="Ocultar hasta que otro cliente empiece a esperar (solo para ti)"
             data-esperando-ocultar
             className="shrink-0 rounded-md px-2 py-0.5 text-[12.5px] font-semibold opacity-80 hover:bg-black/5 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/10"
           >

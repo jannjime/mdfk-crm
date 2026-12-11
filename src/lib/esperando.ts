@@ -230,3 +230,37 @@ export const URL_AJUSTE_ESPERANDO = "/settings/appearance#esperando";
 export function pedirVerEsperando(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_VER_ESPERANDO));
 }
+
+// ---------------------------------------------------------------- 105 Ocultar
+
+const CLAVE_OCULTAS = "mdfk.esperando.ocultas";
+
+/**
+ * 105 — «Ocultar» en el cintillo: esconde a quienes esperan AHORA. El cintillo
+ * vuelve solo cuando empieza a esperar alguien que no estaba (otra clave de
+ * espera), así nadie nuevo se pierde. Por persona y por navegador.
+ */
+export function leerOcultas(userId: string): Set<string> {
+  try {
+    const crudo = JSON.parse(window.localStorage.getItem(`${CLAVE_OCULTAS}.${userId}`) ?? "[]") as unknown;
+    return new Set(Array.isArray(crudo) ? crudo.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function guardarOcultas(userId: string, ocultas: Set<string>): void {
+  try {
+    window.localStorage.setItem(`${CLAVE_OCULTAS}.${userId}`, JSON.stringify([...ocultas]));
+  } catch {
+    // Sin almacenamiento se oculta solo hasta recargar la página.
+  }
+}
+
+/** ¿Hay alguien esperando que no se ocultó? Entonces el cintillo se ve. */
+export function hayEsperaSinOcultar(
+  esperas: readonly Pick<Espera, "id" | "desde">[],
+  ocultas: { has(clave: string): boolean }
+): boolean {
+  return esperas.some((e) => !ocultas.has(claveDeEspera(e)));
+}
