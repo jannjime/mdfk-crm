@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { estadoDelPuente } from "@/server/whatsapp-qr/puente";
 
 /**
  * 080 — La fila del número conectado por QR de cada organización.
@@ -80,4 +81,32 @@ export function estadoDeFila(
   if (status === "conectado") return "conectado";
   if (status === "qr" || status === "conectando") return "esperando_qr";
   return "desconectado";
+}
+
+/**
+ * 107 — La fila puede quedar vieja: al actualizar, el puente que se apaga
+ * podía avisar «desconectado» DESPUÉS de que el nuevo avisó «conectado», y el
+ * CRM rechazaba todo envío («No hay WhatsApp conectado») con el número
+ * funcionando. Antes de rechazar, se le pregunta al puente en vivo; si está
+ * conectado con esta sesión, se corrige la fila y se sigue.
+ */
+export async function conexionQrVigente(
+  organizationId: string,
+  preguntar: () => Promise<{ status: string; phone: string | null; name: string | null; sesion: string | null }> = estadoDelPuente
+): Promise<ConexionQr | null> {
+  const fila = await conexionQr(organizationId);
+  if (fila?.status === "conectado") return fila;
+  try {
+    const vivo = await preguntar();
+    if (vivo.status === "conectado" && (!vivo.sesion || vivo.sesion === organizationId)) {
+      return await guardarEstadoQr(organizationId, {
+        status: "conectado",
+        phone: vivo.phone,
+        profileName: vivo.name,
+      });
+    }
+  } catch {
+    // El puente no contesta: vale lo que dice la fila.
+  }
+  return fila;
 }

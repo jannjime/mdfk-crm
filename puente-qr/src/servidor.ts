@@ -15,6 +15,7 @@ import {
   leerAdjunto,
   limpiarAdjuntos,
   retomar,
+  cerrarParaSalir,
 } from "./whatsapp.ts";
 
 /**
@@ -165,6 +166,8 @@ setInterval(limpiarAdjuntos, 60 * 60 * 1000).unref();
 for (const senal of ["SIGINT", "SIGTERM"] as const) {
   process.on(senal, () => {
     logger.info(`[puente] ${senal}: cerrando`);
+    // 107 — Suelta la sesión para el puente nuevo (sin cerrarla en el teléfono).
+    cerrarParaSalir();
     servidor.close();
     process.exit(0);
   });

@@ -26,7 +26,7 @@ import {
 } from "@/server/messenger/credentials";
 import { sendMessengerText } from "@/server/messenger/send";
 import { TT_PREFIX, QR_IDENTITY_PREFIX } from "@/server/inbox/identity";
-import { conexionQr } from "@/server/whatsapp-qr/conexion";
+import { conexionQrVigente } from "@/server/whatsapp-qr/conexion";
 import { enviarPorPuente, PuenteError } from "@/server/whatsapp-qr/puente";
 import {
   getTiktokCredentialsByOrg,
@@ -314,7 +314,7 @@ async function prepareSend(
         "El canal de WhatsApp por QR está desactivado en esta instancia"
       );
     }
-    const qr = await conexionQr(organizationId);
+    const qr = await conexionQrVigente(organizationId);
     if (!qr || qr.status !== "conectado") {
       throw new SendError(
         "not_connected",
