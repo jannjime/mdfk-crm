@@ -13,6 +13,7 @@ import {
 import pino from "pino";
 import QRCode from "qrcode";
 import { avisarAlCrm, type MensajeCrm } from "./crm.ts";
+import { escribirCandado, LATIDO_MS, leerCandado, ocupadoPorOtro, soltarCandado, tomarCandado, yo } from "./candado.ts";
 import { logger } from "./log.ts";
 import {
   aceptarEntrada,
@@ -47,6 +48,9 @@ const MEDIA_DIR = path.join(DATA_DIR, "media");
 const SESION_FILE = path.join(DATA_DIR, "sesion.json");
 /** `@lid` ↔ número real, aprendido de lo que entra; sobrevive a reinicios. */
 const LID_FILE = path.join(DATA_DIR, "lid.json");
+/** 107 — Quién tiene la sesión ahora (ver candado.ts). */
+const CANDADO = path.join(DATA_DIR, "puente.lock");
+let tengoCandado = false;
 /** Los adjuntos se guardan hasta que el CRM los copia; un día basta y sobra. */
 const MEDIA_TTL_MS = 24 * 60 * 60 * 1000;
 const TOPE_ADJUNTO = 25 * 1024 * 1024;
@@ -161,6 +165,14 @@ function cambiar(parcial: Partial<Estado>): void {
 
 function programarReconexion(codigo: number | undefined): void {
   if (reconectar) return;
+  // 107 — 440 = otra conexión tomó la sesión. Si es el puente nuevo de una
+  // actualización (tiene el candado), este se retira en vez de pelearla.
+  if (codigo === 440 && ocupadoPorOtro(leerCandado(CANDADO), yo())) {
+    logger.info("[wa] otro puente tomó la sesión (actualización): este deja de conectarse");
+    tengoCandado = false;
+    sock = null;
+    return;
+  }
   const espera = codigo === 440 ? 15_000 : 5_000;
   logger.info(`[wa] reconectando en ${espera / 1000}s (code=${codigo ?? "?"})`);
   reconectar = setTimeout(() => {
@@ -180,6 +192,10 @@ async function abrir(): Promise<void> {
   if (arrancando || !estado.sesion) return;
   arrancando = true;
   try {
+    if (!tengoCandado) {
+      await tomarCandado(CANDADO, (m) => logger.info(m));
+      tengoCandado = true;
+    }
     fs.mkdirSync(AUTH_DIR, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     let version: [number, number, number] | undefined;
@@ -476,4 +492,36 @@ export async function retomar(): Promise<void> {
   if (!sesion) return;
   estado.sesion = sesion;
   await abrir();
+}
+
+// ---------------------------------------------------------------- 107
+
+/** Latido del candado y del estado: el CRM nunca se queda con un estado viejo. */
+setInterval(() => {
+  if (tengoCandado) escribirCandado(CANDADO);
+}, LATIDO_MS).unref();
+setInterval(() => {
+  if (estado.sesion && estado.status === "conectado") {
+    avisarAlCrm({
+      sesion: estado.sesion,
+      tipo: "estado",
+      estado: { status: estado.status, phone: estado.phone, name: estado.name },
+    });
+  }
+}, 2 * 60_000).unref();
+
+/** Al apagarse (SIGTERM): suelta WhatsApp y el candado SIN cerrar la sesión, para el puente que sigue. */
+export function cerrarParaSalir(): void {
+  if (reconectar) {
+    clearTimeout(reconectar);
+    reconectar = null;
+  }
+  try {
+    sock?.end(undefined);
+  } catch {
+    // ignorar
+  }
+  sock = null;
+  if (tengoCandado) soltarCandado(CANDADO);
+  tengoCandado = false;
 }
