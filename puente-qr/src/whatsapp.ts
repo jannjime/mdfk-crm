@@ -15,8 +15,11 @@ import QRCode from "qrcode";
 import { avisarAlCrm, type MensajeCrm } from "./crm.ts";
 import { logger } from "./log.ts";
 import {
+  aceptarEntrada,
   esChatDirecto,
+  esIlegible,
   extraerContenido,
+  TEXTO_ILEGIBLE,
   idDeArchivoSeguro,
   lidDe,
   numeroCanonico,
@@ -76,6 +79,14 @@ let guardarLidsPendiente: NodeJS.Timeout | null = null;
 const esLidSinNumero = new Set<string>();
 /** Ids ya avisados (WhatsApp a veces entrega dos veces el mismo). */
 const avisados = new Map<string, number>();
+/**
+ * 106 — Lo que el CRM envió, por id, para volver a mandarlo si el teléfono del
+ * cliente no pudo descifrarlo y lo pide de nuevo (`getMessage` de Baileys).
+ */
+const contenidoEnviado = new Map<string, { t: number; message: unknown }>();
+/** 106 — Mensajes que no se pudieron leer: si en un rato no llega su reintento, se avisa al CRM. */
+const ilegibles = new Map<string, NodeJS.Timeout>();
+const ESPERA_REINTENTO_MS = 45_000;
 
 const silencioso = pino({ level: "silent" });
 
@@ -184,6 +195,9 @@ async function abrir(): Promise<void> {
       browser: Browsers.macOS("Desktop"),
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      // 106 — Si el teléfono del cliente no pudo descifrar algo que enviamos,
+      // WhatsApp lo pide otra vez: sin esto, se quedaba en «Esperando el mensaje».
+      getMessage: async (key) => contenidoEnviado.get(key.id ?? "")?.message as never,
     });
     sock = s;
     if (estado.status === "desconectado") cambiar({ status: "conectando" });
@@ -235,6 +249,33 @@ function limpiarMapas(): void {
   for (const m of [enviadosPorCrm, avisados]) {
     for (const [k, t] of m) if (t < hace) m.delete(k);
   }
+  for (const [k, v] of contenidoEnviado) if (v.t < hace) contenidoEnviado.delete(k);
+}
+
+/** 106 — El reintento no llegó: el equipo ve que el cliente escribió, aunque no se pueda leer. */
+function avisarIlegible(msg: WAMessage & MensajeWa, id: string, jid: string): void {
+  ilegibles.delete(id);
+  if (avisados.has(id) || !estado.sesion) return;
+  const lid = lidDe(jid);
+  const conocido = lid ? (numeroDeJidTelefono(msg.key.senderPn) ?? numeroDeLid.get(lid) ?? null) : null;
+  const numero = lid ? (conocido ?? lid) : numeroCanonico(jid, msg.key.senderPn);
+  if (!numero) return;
+  logger.warn("[wa] el reintento no llegó: se avisa al CRM que hay un mensaje sin leer");
+  avisarAlCrm({
+    sesion: estado.sesion,
+    tipo: "mensaje",
+    mensaje: {
+      // Otro id: si el mensaje de verdad llega más tarde, también entra.
+      id: `${id}-ilegible`,
+      numero,
+      lid,
+      nombre: msg.pushName ?? null,
+      timestamp: segundos(msg.messageTimestamp),
+      tipo: "text",
+      texto: TEXTO_ILEGIBLE,
+      adjunto: null,
+    },
+  });
 }
 
 async function guardarAdjunto(s: WASocket, msg: WAMessage, id: string, mime: string | null): Promise<string | null> {
@@ -267,9 +308,25 @@ async function alRecibir(s: WASocket, mensajes: WAMessage[], tipo: string): Prom
     const jid = msg.key.remoteJid;
     if (!id || !esChatDirecto(jid)) continue;
     const deMi = Boolean(msg.key.fromMe);
-    if (!deMi && tipo !== "notify") continue;
+    // 106 — Lo que llegó con el puente desconectado viene como `append`: se acepta si es reciente.
+    if (!aceptarEntrada(tipo, deMi, segundos(msg.messageTimestamp))) continue;
     if (deMi && enviadosPorCrm.has(id)) continue;
     if (avisados.has(id)) continue;
+
+    // 106 — Llegó, pero WhatsApp no dejó descifrarlo aquí: pide el reintento
+    // solo. Si el reintento no llega pronto, el CRM se entera igual.
+    if (esIlegible(msg)) {
+      if (!deMi && !ilegibles.has(id)) {
+        logger.warn("[wa] llegó un mensaje que no se pudo descifrar; se espera el reintento");
+        ilegibles.set(id, setTimeout(() => avisarIlegible(msg, id, jid), ESPERA_REINTENTO_MS));
+      }
+      continue;
+    }
+    const pendiente = ilegibles.get(id);
+    if (pendiente) {
+      clearTimeout(pendiente);
+      ilegibles.delete(id);
+    }
 
     const contenido = extraerContenido(msg.message as Record<string, unknown> | null);
     if (!contenido) continue;
@@ -376,6 +433,7 @@ export async function enviarTexto(numero: string, texto: string, lid?: string | 
   const res = await sock.sendMessage(direccion(numero, lid), { text: texto });
   const id = res?.key?.id;
   if (id) enviadosPorCrm.set(id, Date.now());
+  if (id && res?.message) contenidoEnviado.set(id, { t: Date.now(), message: res.message });
   return id ?? `local_${Date.now()}`;
 }
 

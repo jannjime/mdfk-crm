@@ -20,7 +20,35 @@ export type MensajeWa = {
   messageTimestamp?: number | { toNumber(): number } | null;
   pushName?: string | null;
   message?: Record<string, unknown> | null;
+  /** 106 — 2 = CIPHERTEXT: WhatsApp no dejó descifrar el mensaje en este dispositivo. */
+  messageStubType?: number | null;
 };
+
+/**
+ * 106 — Lo que llegó mientras el puente estaba desconectado (un reinicio, una
+ * actualización, un parpadeo de red) WhatsApp lo entrega al volver marcado
+ * `append`, no `notify`. Antes se descartaba y esos mensajes nunca llegaban
+ * al CRM. Ahora se acepta lo reciente; el historial viejo sigue fuera (y el
+ * CRM descarta repetidos por id).
+ */
+export const VENTANA_PENDIENTES_MS = 24 * 60 * 60 * 1000;
+
+export function aceptarEntrada(tipo: string, deMi: boolean, tsSegundos: number, ahoraMs = Date.now()): boolean {
+  if (tipo === "notify") return true;
+  if (tipo !== "append") return false;
+  // `append` propio: lo escrito desde el teléfono en otro dispositivo (como siempre).
+  if (deMi) return true;
+  return ahoraMs - tsSegundos * 1000 <= VENTANA_PENDIENTES_MS;
+}
+
+/** 106 — ¿WhatsApp no dejó leer este mensaje aquí? (en el celular sí se ve). */
+export function esIlegible(msg: Pick<MensajeWa, "message" | "messageStubType">): boolean {
+  return !msg.message && msg.messageStubType === 2;
+}
+
+/** 106 — Lo que ve el equipo (y el agente) cuando un mensaje no se pudo leer. */
+export const TEXTO_ILEGIBLE =
+  "[El cliente envió un mensaje que WhatsApp no dejó leer en el CRM. Pídele que lo repita o revísalo en el celular.]";
 
 export type TipoMensaje = "text" | "image" | "video" | "audio" | "document" | "sticker";
 
